@@ -1,0 +1,17 @@
+# 签名私钥（严禁入库，只公开 .cer 公钥证书）
+*.pfx
+*.p12
+*.pvk
+
+# 构建缓存
+/target/
+/v1.0.0/target/
+/v1.1.0/target/
+
+# 系统与编辑器
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.log
