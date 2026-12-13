@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CJX desktop layer</title>
+<link rel="stylesheet" href="/layer.css">
+</head>
+<body>
+<div id="wallpaper"><div class="wp-img"></div></div>
+<canvas id="fx"></canvas>
+
+<div id="clock" class="glass card hidden">
+  <div class="clock-time" id="clockTime">--:--</div>
+  <div class="clock-date" id="clockDate"></div>
+</div>
+
+<div id="calendar" class="glass card hidden">
+  <div class="cal-head"><span id="calMonth"></span><span class="cal-badge">本月</span></div>
+  <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+  <div class="cal-grid" id="calGrid"></div>
+</div>
+
+<div id="music" class="glass card hidden">
+  <div class="mu-cover" id="muCover">♪</div>
+  <div class="mu-main">
+    <div class="mu-title" id="muTitle">未选择音乐</div>
+    <div class="mu-lyric" id="muLyric">在「桌面特效」中添加音乐与歌词</div>
+    <div class="mu-bar"><div class="mu-progress" id="muProgress"></div></div>
+  </div>
+  <button class="mu-btn" id="muPlay">▶</button>
+</div>
+
+<canvas id="audio"></canvas>
+<audio id="player" loop></audio>
+
+<div id="ctx" class="ctx hidden">
+  <div class="ctx-item" data-cmd="refresh">刷新桌面层</div>
+  <div class="ctx-item" data-cmd="wallpaper">更换壁纸</div>
+  <div class="ctx-item" data-cmd="open">打开 CJX desktop</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item danger" data-cmd="quit">退出 CJX desktop</div>
+  <div class="ctx-foot">CJX desktop · 免费</div>
+</div>
+
+<script src="/layer.js"></script>
+</body>
+</html>
