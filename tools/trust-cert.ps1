@@ -78,7 +78,7 @@ Write-Host ""
 if ($NoVerify) { return }
 
 $targets = @(
-  (Join-Path $root "dist\CJX-desktop-Setup-1.2.0.exe"),
+  (Join-Path $root "dist\CJX-desktop-Setup-1.2.1.exe"),
   (Join-Path $root "dist\cjx-desktop.exe")
 )
 foreach ($f in $targets) {

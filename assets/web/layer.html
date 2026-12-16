@@ -1,4 +1,3 @@
-<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -6,42 +5,82 @@
 <link rel="stylesheet" href="/layer.css">
 </head>
 <body>
-<div id="wallpaper"><div class="wp-img"></div></div>
+<div id="wallpaper"><div class="wp-img"></div><div id="reflection"></div></div>
+<div id="dayTint"></div>
 <canvas id="fx"></canvas>
+<canvas id="mist"></canvas>
 
-<div id="clock" class="glass card hidden">
+<div id="island" class="widget island hidden" data-card="island">
+  <div class="island-dot"></div><div class="island-title" id="islandTitle">CJX desktop</div>
+  <div class="island-extra"><span id="islandMusic">未播放音乐</span><span id="islandStats">CPU --</span></div>
+</div>
+
+<div id="clock" class="widget card hidden" data-card="clock">
   <div class="clock-time" id="clockTime">--:--</div>
   <div class="clock-date" id="clockDate"></div>
 </div>
 
-<div id="calendar" class="glass card hidden">
-  <div class="cal-head"><span id="calMonth"></span><span class="cal-badge">本月</span></div>
+<div id="calendar" class="widget card hidden" data-card="calendar">
+  <div class="cal-head"><span id="calMonth"></span><span class="cal-badge" id="calLunar">农历</span></div>
   <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
   <div class="cal-grid" id="calGrid"></div>
+  <div class="cal-holiday" id="calHoliday"></div>
 </div>
 
-<div id="music" class="glass card hidden">
-  <div class="mu-cover" id="muCover">♪</div>
-  <div class="mu-main">
-    <div class="mu-title" id="muTitle">未选择音乐</div>
-    <div class="mu-lyric" id="muLyric">在「桌面特效」中添加音乐与歌词</div>
-    <div class="mu-bar"><div class="mu-progress" id="muProgress"></div></div>
-  </div>
-  <button class="mu-btn" id="muPlay">▶</button>
+<div id="weather" class="widget card weather-card hidden" data-card="weather">
+  <div class="widget-caption">真实天气</div>
+  <div class="weather-line"><span id="weatherTemp">--°</span><span id="weatherCondition">等待更新</span></div>
+  <div class="weather-city" id="weatherCity">正在定位</div>
+  <div class="weather-meta" id="weatherMeta">湿度 -- · 风速 --</div>
+</div>
+
+<div id="monitor" class="widget card monitor-card hidden" data-card="monitor">
+  <div class="widget-caption">系统状态</div>
+  <div class="monitor-row"><span>CPU</span><b id="monCpu">--</b></div>
+  <div class="monitor-row"><span>内存</span><b id="monRam">--</b></div>
+  <div class="monitor-row"><span>GPU</span><b id="monGpu">--</b></div>
+  <div class="monitor-row"><span>桌面层</span><b id="monFps">--</b></div>
+</div>
+
+<div id="countdown" class="widget card countdown-card hidden" data-card="countdown">
+  <div class="widget-caption" id="countTitle">目标日</div>
+  <div class="count-value" id="countValue">未设置</div>
+  <div class="count-target" id="countTarget">在桌面组件中选择目标时间</div>
+</div>
+
+<div id="notes" class="widget card notes-card hidden" data-card="notes">
+  <div class="widget-caption">便签</div>
+  <textarea id="notesText" data-field="cards.notes_text" placeholder="记录一些内容"></textarea>
+</div>
+
+<div id="todo" class="widget card todo-card hidden" data-card="todo">
+  <div class="widget-caption">待办清单</div>
+  <div id="todoList" class="todo-list"></div>
+</div>
+
+<div id="folder" class="widget card folder-card hidden" data-card="folder">
+  <div class="widget-caption">应用文件夹</div>
+  <div id="folderList" class="folder-list"></div>
+</div>
+
+<div id="music" class="widget card music-card hidden" data-card="music">
+  <div class="mu-cover">♪</div>
+  <div class="mu-main"><div class="mu-title" id="muTitle">未选择音乐</div><div class="mu-lyric" id="muLyric">在桌面组件中添加音乐与歌词</div><div class="mu-bar"><div class="mu-progress" id="muProgress"></div></div></div>
+  <button class="mu-btn" id="muPlay">播放</button>
 </div>
 
 <canvas id="audio"></canvas>
 <audio id="player" loop></audio>
-
+<div id="deskNotice" class="desk-notice"></div>
 <div id="ctx" class="ctx hidden">
   <div class="ctx-item" data-cmd="refresh">刷新桌面层</div>
   <div class="ctx-item" data-cmd="wallpaper">更换壁纸</div>
+  <div class="ctx-item" data-cmd="weather">刷新真实天气</div>
   <div class="ctx-item" data-cmd="open">打开 CJX desktop</div>
   <div class="ctx-sep"></div>
   <div class="ctx-item danger" data-cmd="quit">退出 CJX desktop</div>
-  <div class="ctx-foot">CJX desktop · 免费</div>
+  <div class="ctx-foot">CJX desktop 1.2.1 · 陈俊熹</div>
 </div>
-
 <script src="/layer.js"></script>
 </body>
 </html>

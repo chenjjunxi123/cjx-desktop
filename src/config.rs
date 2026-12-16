@@ -41,6 +41,7 @@ impl Paths {
             let _ = std::fs::create_dir_all(d);
         }
         let _ = std::fs::create_dir_all(paths.cursors.join("generated"));
+        let _ = std::fs::create_dir_all(paths.cursors.join("imported"));
         let _ = std::fs::create_dir_all(paths.cursors.join("src"));
         paths.write_builtin_wallpapers();
         paths
@@ -59,14 +60,40 @@ impl Paths {
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
 pub struct WallpaperCfg {
     pub kind: String,
     pub value: String,
+    pub fit: String,
+    pub speed: f32,
+    pub muted: bool,
+    pub volume: f32,
+    pub brightness: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub hue: f32,
+    pub gamma: f32,
+    pub pause_fullscreen: bool,
+    pub pause_battery: bool,
 }
 
 impl Default for WallpaperCfg {
     fn default() -> Self {
-        Self { kind: "anim".into(), value: "aurora".into() }
+        Self {
+            kind: "anim".into(),
+            value: "aurora".into(),
+            fit: "cover".into(),
+            speed: 1.0,
+            muted: true,
+            volume: 0.5,
+            brightness: 100.0,
+            contrast: 100.0,
+            saturation: 100.0,
+            hue: 0.0,
+            gamma: 100.0,
+            pause_fullscreen: true,
+            pause_battery: false,
+        }
     }
 }
 
@@ -92,11 +119,59 @@ pub struct EffectsCfg {
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
+pub struct CardPos {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
 pub struct CardsCfg {
     pub clock: bool,
     pub clock24: bool,
     pub calendar: bool,
     pub music: bool,
+    pub weather: bool,
+    pub monitor: bool,
+    pub countdown: bool,
+    pub notes: bool,
+    pub todo: bool,
+    pub app_folder: bool,
+    pub dynamic_island: bool,
+    pub material: String,
+    pub scale: f32,
+    pub countdown_target: String,
+    pub countdown_title: String,
+    pub notes_text: String,
+    pub todo_text: String,
+    pub folder_path: String,
+    pub positions: BTreeMap<String, CardPos>,
+}
+
+impl Default for CardsCfg {
+    fn default() -> Self {
+        Self {
+            clock: true,
+            clock24: true,
+            calendar: false,
+            music: false,
+            weather: true,
+            monitor: false,
+            countdown: false,
+            notes: false,
+            todo: false,
+            app_folder: false,
+            dynamic_island: true,
+            material: "glass".into(),
+            scale: 1.0,
+            countdown_target: String::new(),
+            countdown_title: "目标日".into(),
+            notes_text: String::new(),
+            todo_text: String::new(),
+            folder_path: String::new(),
+            positions: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -121,6 +196,7 @@ pub struct DockApp {
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
 pub struct DockCfg {
     pub enabled: bool,
     pub position: String,
@@ -128,6 +204,10 @@ pub struct DockCfg {
     pub magnify: f32,
     pub opacity: f32,
     pub autohide: bool,
+    pub theme: String,
+    pub show_labels: bool,
+    pub running_indicator: bool,
+    pub recycle_bin: bool,
     pub apps: Vec<DockApp>,
 }
 
@@ -140,15 +220,39 @@ impl Default for DockCfg {
             magnify: 1.55,
             opacity: 0.82,
             autohide: false,
+            theme: "glass".into(),
+            show_labels: false,
+            running_indicator: true,
+            recycle_bin: false,
             apps: Vec::new(),
         }
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default)]
 pub struct CursorCfg {
     pub scheme: String,
     pub previous: BTreeMap<String, String>,
+    pub base_size: u32,
+    pub trails: bool,
+    pub shadow: bool,
+    pub precision: bool,
+    pub imported_file: String,
+}
+
+impl Default for CursorCfg {
+    fn default() -> Self {
+        Self {
+            scheme: String::new(),
+            previous: BTreeMap::new(),
+            base_size: 32,
+            trails: false,
+            shadow: true,
+            precision: true,
+            imported_file: String::new(),
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
@@ -158,6 +262,60 @@ pub struct AppearanceCfg {
     pub desktop_icons: bool,
     pub taskbar_autohide: bool,
     pub taskbar_transparent: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default)]
+pub struct ModsCfg {
+    pub file_extensions: bool,
+    pub hidden_files: bool,
+    pub classic_menu: bool,
+    pub taskbar_left: bool,
+    pub disable_search: bool,
+    pub disable_widgets: bool,
+    pub fast_menu: bool,
+    pub snap_assist: bool,
+}
+
+impl Default for ModsCfg {
+    fn default() -> Self {
+        Self {
+            file_extensions: false,
+            hidden_files: false,
+            classic_menu: false,
+            taskbar_left: false,
+            disable_search: false,
+            disable_widgets: false,
+            fast_menu: false,
+            snap_assist: true,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default)]
+pub struct WeatherCfg {
+    pub enabled: bool,
+    pub sync_effects: bool,
+    pub auto_location: bool,
+    pub city: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub refresh_minutes: u32,
+}
+
+impl Default for WeatherCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sync_effects: true,
+            auto_location: true,
+            city: String::new(),
+            latitude: 0.0,
+            longitude: 0.0,
+            refresh_minutes: 30,
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
@@ -175,6 +333,7 @@ pub struct EffectPreset {
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
 pub struct Config {
     pub schema: u32,
     pub wallpaper: WallpaperCfg,
@@ -184,6 +343,8 @@ pub struct Config {
     pub dock: DockCfg,
     pub cursor: CursorCfg,
     pub appearance: AppearanceCfg,
+    pub mods: ModsCfg,
+    pub weather: WeatherCfg,
     pub general: GeneralCfg,
     pub presets: Vec<EffectPreset>,
 }
@@ -191,10 +352,10 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            schema: 1,
+            schema: 2,
             wallpaper: WallpaperCfg::default(),
             effects: EffectsCfg { active: vec!["snow".into()], audio: false, opts: BTreeMap::new() },
-            cards: CardsCfg { clock: true, clock24: true, calendar: false, music: false },
+            cards: CardsCfg::default(),
             music: MusicCfg::default(),
             dock: DockCfg::default(),
             cursor: CursorCfg::default(),
@@ -205,6 +366,8 @@ impl Default for Config {
                 taskbar_autohide: false,
                 taskbar_transparent: false,
             },
+            mods: ModsCfg::default(),
+            weather: WeatherCfg::default(),
             general: GeneralCfg::default(),
             presets: Vec::new(),
         }
@@ -215,7 +378,10 @@ impl Config {
     pub fn load(path: &PathBuf) -> Self {
         match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Config>(&text) {
-                Ok(cfg) => cfg,
+                Ok(mut cfg) => {
+                    cfg.schema = 2;
+                    cfg
+                }
                 Err(e) => {
                     log(format!("配置解析失败，使用默认配置: {}", e));
                     let cfg = Config::default();
@@ -255,6 +421,8 @@ pub fn default_effect_opt(id: &str) -> EffectOpt {
         "star" => EffectOpt { count: 100, speed: 0.5, size: 1.0, color: "#ffe9a8".into() },
         "sakura" => EffectOpt { count: 60, speed: 0.8, size: 1.0, color: "#ffb7d5".into() },
         "firefly" => EffectOpt { count: 50, speed: 0.7, size: 1.0, color: "#c8ff8a".into() },
+        "hail" => EffectOpt { count: 55, speed: 1.8, size: 1.0, color: "#d9f3ff".into() },
+        "dust" => EffectOpt { count: 170, speed: 1.0, size: 1.0, color: "#d7b778".into() },
         _ => EffectOpt::default(),
     }
 }

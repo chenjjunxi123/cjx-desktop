@@ -97,6 +97,43 @@ fn reg_set_dword(subkey: &str, name: &str, value: u32) -> bool {
     reg_set(subkey, name, &value.to_le_bytes(), REG_DWORD)
 }
 
+fn reg_create(subkey: &str) -> Option<HKEY> {
+    unsafe {
+        use windows::Win32::System::Registry::{RegCreateKeyExW, REG_OPTION_NON_VOLATILE};
+        let mut key = HKEY::default();
+        let sk = wstr(subkey);
+        let status = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(sk.as_ptr()),
+            0,
+            PWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_READ | KEY_WRITE,
+            None,
+            &mut key,
+            None,
+        );
+        if status.is_ok() { Some(key) } else { None }
+    }
+}
+
+fn reg_create_dword(subkey: &str, name: &str, value: u32) -> bool {
+    let Some(key) = reg_create(subkey) else { return false };
+    let n = wstr(name);
+    let ok = unsafe { RegSetValueExW(key, PCWSTR(n.as_ptr()), 0, REG_DWORD, Some(&value.to_le_bytes())).is_ok() };
+    unsafe { let _ = RegCloseKey(key); }
+    ok
+}
+
+fn reg_create_default_sz(subkey: &str, value: &str) -> bool {
+    let Some(key) = reg_create(subkey) else { return false };
+    let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    let bytes: Vec<u8> = wide.iter().flat_map(|u| u.to_le_bytes()).collect();
+    let ok = unsafe { RegSetValueExW(key, PCWSTR::null(), 0, REG_SZ, Some(&bytes)).is_ok() };
+    unsafe { let _ = RegCloseKey(key); }
+    ok
+}
+
 pub fn reg_get_dword(subkey: &str, name: &str) -> Option<u32> {
     unsafe {
         let mut key = HKEY::default();
@@ -448,6 +485,148 @@ pub fn apply_cursor_values(values: &BTreeMap<String, String>) -> bool {
         let _ = SystemParametersInfoW(SPI_SETCURSORS, 0, None, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
     }
     ok
+}
+
+pub fn apply_cursor_options(cfg: &crate::config::CursorCfg) {
+    let _ = reg_set_dword("Control Panel\\Cursors", "CursorBaseSize", cfg.base_size.clamp(16, 96));
+    let _ = reg_set_sz("Control Panel\\Mouse", "MouseSpeed", if cfg.precision { "1" } else { "0" });
+    let _ = reg_set_sz("Control Panel\\Mouse", "MouseThreshold1", if cfg.precision { "6" } else { "0" });
+    let _ = reg_set_sz("Control Panel\\Mouse", "MouseThreshold2", if cfg.precision { "10" } else { "0" });
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::SPI_SETMOUSETRAILS;
+        let _ = SystemParametersInfoW(
+            SPI_SETMOUSETRAILS,
+            if cfg.trails { 7 } else { 0 },
+            None,
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        );
+        let set_cursor_shadow: windows::Win32::UI::WindowsAndMessaging::SYSTEM_PARAMETERS_INFO_ACTION =
+            std::mem::transmute(0x101Bu32);
+        let _ = SystemParametersInfoW(
+            set_cursor_shadow,
+            0,
+            Some(cfg.shadow as usize as *mut std::ffi::c_void),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        );
+    }
+    broadcast_setting_change();
+}
+
+pub fn apply_mods(cfg: &crate::config::ModsCfg, old: &crate::config::ModsCfg) {
+    let advanced = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+    if cfg.file_extensions != old.file_extensions {
+        let _ = reg_set_dword(advanced, "HideFileExt", if cfg.file_extensions { 0 } else { 1 });
+    }
+    if cfg.hidden_files != old.hidden_files {
+        let _ = reg_set_dword(advanced, "Hidden", if cfg.hidden_files { 1 } else { 2 });
+    }
+    if cfg.taskbar_left != old.taskbar_left {
+        let _ = reg_set_dword(advanced, "TaskbarAl", if cfg.taskbar_left { 0 } else { 1 });
+    }
+    if cfg.disable_widgets != old.disable_widgets {
+        let _ = reg_set_dword(advanced, "TaskbarDa", if cfg.disable_widgets { 0 } else { 1 });
+    }
+    if cfg.disable_search != old.disable_search {
+        let _ = reg_create_dword(
+            "Software\\Policies\\Microsoft\\Windows\\Explorer",
+            "DisableSearchBoxSuggestions",
+            if cfg.disable_search { 1 } else { 0 },
+        );
+    }
+    if cfg.classic_menu != old.classic_menu {
+        let classic = "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32";
+        if cfg.classic_menu {
+            let _ = reg_create_default_sz(classic, "");
+        } else {
+            unsafe {
+                let _ = windows::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(wstr(classic).as_ptr()));
+            }
+        }
+    }
+    if cfg.fast_menu != old.fast_menu {
+        let _ = reg_set_sz("Control Panel\\Desktop", "MenuShowDelay", if cfg.fast_menu { "80" } else { "400" });
+    }
+    if cfg.snap_assist != old.snap_assist {
+        let _ = reg_set_sz("Control Panel\\Desktop", "WindowArrangementActive", if cfg.snap_assist { "1" } else { "0" });
+    }
+    if cfg.file_extensions != old.file_extensions || cfg.hidden_files != old.hidden_files {
+        unsafe {
+            windows::Win32::UI::Shell::SHChangeNotify(
+                windows::Win32::UI::Shell::SHCNE_ASSOCCHANGED,
+                windows::Win32::UI::Shell::SHCNF_IDLIST,
+                None,
+                None,
+            );
+        }
+    }
+    broadcast_setting_change();
+}
+
+pub fn restart_explorer() {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("taskkill")
+        .args(["/F", "/IM", "explorer.exe"])
+        .creation_flags(0x08000000)
+        .output();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = std::process::Command::new("explorer.exe").creation_flags(0x08000000).spawn();
+}
+
+pub fn running_process_names() -> std::collections::HashSet<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    let mut out = std::collections::HashSet::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let mut entry = PROCESSENTRY32W::default();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snapshot, &mut entry).is_ok();
+        while ok {
+            let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+            out.insert(String::from_utf16_lossy(&entry.szExeFile[..len]).to_ascii_lowercase());
+            ok = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    out
+}
+
+pub fn should_pause_wallpaper(fullscreen: bool, battery: bool) -> bool {
+    if battery {
+        unsafe {
+            let mut status = windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+            if windows::Win32::System::Power::GetSystemPowerStatus(&mut status).is_ok()
+                && status.ACLineStatus == 0
+            {
+                return true;
+            }
+        }
+    }
+    if !fullscreen {
+        return false;
+    }
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW, GWL_STYLE, WS_CAPTION};
+        let hwnd = GetForegroundWindow();
+        if hwnd == HWND::default() {
+            return false;
+        }
+        let mut title = [0u16; 256];
+        let len = GetWindowTextW(hwnd, &mut title);
+        let title = String::from_utf16_lossy(&title[..len.max(0) as usize]);
+        if title.starts_with("CJX desktop") {
+            return false;
+        }
+        if let Some(rect) = window_rect(hwnd) {
+            let (w, h) = screen_size();
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            let borderless = style & WS_CAPTION.0 == 0;
+            return borderless && rect.left <= 0 && rect.top <= 0 && rect.right >= w && rect.bottom >= h && !title.is_empty();
+        }
+    }
+    false
 }
 
 // ---------------- 图标提取 ----------------

@@ -4,12 +4,14 @@ mod audio;
 mod config;
 mod cur;
 mod desktop;
+mod msvc_compat;
 mod server;
 mod sys;
 mod tray;
 mod util;
+mod weather;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -31,12 +33,15 @@ pub enum UserEvent {
     Ipc { id: WindowId, msg: String },
     Audio(Vec<f32>),
     StatsTick,
+    WeatherTick,
+    WeatherUpdated(weather::WeatherData),
+    WeatherSearchResult { id: WindowId, result: Result<Vec<weather::Place>, String> },
     TrayShowMain,
     TrayToggleEffects,
     TrayQuit,
 }
 
-pub const VERSION: &str = "1.2.0";
+pub const VERSION: &str = "1.2.1";
 
 static LAYER_VISIBLE: AtomicBool = AtomicBool::new(true);
 
@@ -58,6 +63,10 @@ struct App {
     layer_fps: u32,
     custom_cursor_src: Option<PathBuf>,
     custom_cursor_preview: Option<String>,
+    weather: weather::WeatherData,
+    weather_busy: bool,
+    weather_last_attempt: Option<std::time::Instant>,
+    wallpaper_paused: bool,
     tray: Option<Tray>,
     quit: bool,
     screen: (i32, i32),
@@ -90,6 +99,10 @@ impl App {
             layer_fps: 0,
             custom_cursor_src: None,
             custom_cursor_preview: None,
+            weather: weather::WeatherData::default(),
+            weather_busy: false,
+            weather_last_attempt: None,
+            wallpaper_paused: false,
             tray: None,
             quit: false,
             screen: sys::screen_size(),
@@ -103,14 +116,24 @@ impl App {
             app.cfg.appearance.desktop_icons = icons;
             app.cfg.appearance.taskbar_autohide = autohide;
             app.cfg.dock.apps = default_dock_apps(&app.paths);
+            if let Ok(home) = std::env::var("USERPROFILE") {
+                let desktop = PathBuf::from(home).join("Desktop");
+                if desktop.is_dir() {
+                    app.cfg.cards.folder_path = desktop.to_string_lossy().to_string();
+                }
+            }
             app.cfg.general.initialized = true;
             app.cfg.general.autostart = autostart_registered();
             app.cfg.save(&app.paths.config_file);
         }
 
+        log("初始化主窗口");
         app.create_main(target)?;
+        log("初始化桌面层");
         app.create_layer(target)?;
+        log("初始化 Dock");
         app.create_dock(target)?;
+        log("窗口初始化完成");
 
         let icon_path = util::exe_dir().join("app.ico");
         app.tray = Tray::create(app.proxy.clone(), &icon_path);
@@ -192,14 +215,14 @@ impl App {
     }
 
     fn dock_size(&self) -> (i32, i32) {
-        let n = self.cfg.dock.apps.len().max(1) as i32;
+        let n = (self.cfg.dock.apps.len() + usize::from(self.cfg.dock.recycle_bin)).max(1) as i32;
         let icon = self.cfg.dock.icon_size as i32;
-        let step = icon + 12;
         let horizontal = matches!(self.cfg.dock.position.as_str(), "bottom" | "top");
         if horizontal {
+            let step = icon + if self.cfg.dock.show_labels { 98 } else { 12 };
             ((28 * 2 + n * step + 8).max(150), icon + 58)
         } else {
-            (icon + 58, (28 * 2 + n * step + 8).max(150))
+            (icon + if self.cfg.dock.show_labels { 150 } else { 58 }, (28 * 2 + n * (icon + 12) + 8).max(150))
         }
     }
 
@@ -304,6 +327,15 @@ impl App {
                 }));
             }
         }
+        let running = sys::running_process_names();
+        let dock_running: Vec<bool> = self.cfg.dock.apps.iter().map(|app| {
+            PathBuf::from(&app.path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                .map(|n| running.contains(&n))
+                .unwrap_or(false)
+        }).collect();
+        let folder_items = folder_items(&self.cfg.cards.folder_path);
         json!({
             "config": self.cfg,
             "version": VERSION,
@@ -316,6 +348,10 @@ impl App {
             "lyricsText": lyrics_text,
             "wallpapers": wallpapers,
             "stats": self.stats,
+            "weather": self.weather,
+            "dockRunning": dock_running,
+            "folderItems": folder_items,
+            "wallpaperPaused": self.wallpaper_paused,
             "layerFps": self.layer_fps,
             "cursorImage": self.custom_cursor_preview,
             "cursorImagePath": self.custom_cursor_src.as_ref().map(|p| p.to_string_lossy().to_string()),
@@ -337,6 +373,38 @@ impl App {
             let js = format!("window.CJX && CJX.onState({});", state);
             let _ = webview.evaluate_script(&js);
         }
+    }
+
+    fn request_weather(&mut self, force: bool) {
+        if !self.cfg.weather.enabled {
+            self.weather_busy = false;
+            self.weather = weather::WeatherData {
+                loading: false,
+                condition: "真实天气已关闭".into(),
+                ..weather::WeatherData::default()
+            };
+            self.push_state();
+            return;
+        }
+        if self.weather_busy {
+            return;
+        }
+        if !force {
+            let wait = std::time::Duration::from_secs(self.cfg.weather.refresh_minutes.clamp(5, 240) as u64 * 60);
+            if self.weather_last_attempt.map(|t| t.elapsed() < wait).unwrap_or(false) {
+                return;
+            }
+        }
+        self.weather_busy = true;
+        self.weather_last_attempt = Some(std::time::Instant::now());
+        self.weather.loading = true;
+        self.push_state();
+        let proxy = self.proxy.clone();
+        let cfg = self.cfg.weather.clone();
+        std::thread::spawn(move || {
+            let data = weather::fetch(&cfg);
+            let _ = proxy.send_event(UserEvent::WeatherUpdated(data));
+        });
     }
 
     fn toast(&self, id: WindowId, message: &str) {
@@ -400,10 +468,24 @@ impl App {
             let exe = std::env::current_exe().unwrap_or_default();
             sys::set_autostart(self.cfg.general.autostart, &exe);
         }
+        if self.cfg.mods != old.mods {
+            sys::apply_mods(&self.cfg.mods, &old.mods);
+        }
+        if self.cfg.cursor.base_size != old.cursor.base_size
+            || self.cfg.cursor.trails != old.cursor.trails
+            || self.cfg.cursor.shadow != old.cursor.shadow
+            || self.cfg.cursor.precision != old.cursor.precision
+        {
+            sys::apply_cursor_options(&self.cfg.cursor);
+        }
+        let weather_changed = self.cfg.weather != old.weather;
         self.cfg.save(&self.paths.config_file);
         self.prev_cfg = self.cfg.clone();
         self.layout_dock();
         self.push_state();
+        if weather_changed {
+            self.request_weather(true);
+        }
     }
 
     fn handle_ipc(&mut self, id: WindowId, msg: &str, target: &EventLoopWindowTarget<UserEvent>) {
@@ -414,6 +496,60 @@ impl App {
         let action = v.get("action").and_then(|a| a.as_str()).unwrap_or("");
         match action {
             "ready" | "get_state" => self.push_state_to(id),
+            "weather_refresh" => self.request_weather(true),
+            "weather_search" => {
+                let query = json_str(&v, "query").unwrap_or_default();
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let result = weather::search_places(&query);
+                    let _ = proxy.send_event(UserEvent::WeatherSearchResult { id, result });
+                });
+            }
+            "weather_set_city" => {
+                if let Some(place) = v.get("place") {
+                    let lat = place.get("latitude").and_then(Value::as_f64).unwrap_or(999.0);
+                    let lon = place.get("longitude").and_then(Value::as_f64).unwrap_or(999.0);
+                    let name = place.get("name").and_then(Value::as_str).unwrap_or("").trim();
+                    if !name.is_empty() && (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+                        self.cfg.weather.auto_location = false;
+                        self.cfg.weather.city = name.to_string();
+                        self.cfg.weather.latitude = lat;
+                        self.cfg.weather.longitude = lon;
+                        self.after_config_change();
+                        self.toast(id, "天气地点已更新");
+                    }
+                }
+            }
+            "card_move" => {
+                if let Some(card) = json_str(&v, "card") {
+                    if matches!(card.as_str(), "clock" | "calendar" | "music" | "weather" | "monitor" | "countdown" | "notes" | "todo" | "folder" | "island") {
+                        let x = v.get("x").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 95.0) as f32;
+                        let y = v.get("y").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 95.0) as f32;
+                        self.cfg.cards.positions.insert(card, config::CardPos { x, y });
+                        self.cfg.save(&self.paths.config_file);
+                        self.prev_cfg = self.cfg.clone();
+                    }
+                }
+            }
+            "folder_launch" => {
+                if let Some(path) = json_str(&v, "path") {
+                    let root = std::fs::canonicalize(&self.cfg.cards.folder_path).ok();
+                    let target = std::fs::canonicalize(path).ok();
+                    if let (Some(root), Some(target)) = (root, target) {
+                        if target.starts_with(root) {
+                            sys::launch(&target.to_string_lossy());
+                        }
+                    }
+                }
+            }
+            "open_folder" => {
+                let path = self.cfg.cards.folder_path.clone();
+                if std::path::Path::new(&path).is_dir() {
+                    sys::launch(&path);
+                } else {
+                    self.toast(id, "请先在桌面组件中设置有效文件夹");
+                }
+            }
             "set" => {
                 if let (Some(path), Some(value)) = (json_str(&v, "path"), v.get("value").cloned()) {
                     self.set_config_path(&path, value);
@@ -629,6 +765,44 @@ impl App {
                     }
                 }
             }
+            "dock_recycle" => sys::launch("shell:RecycleBinFolder"),
+            "restart_explorer" => {
+                sys::restart_explorer();
+                self.toast(id, "资源管理器已重新启动");
+            }
+            "mods_restore" => {
+                self.cfg.mods = config::ModsCfg::default();
+                self.after_config_change();
+                self.toast(id, "系统模组已恢复默认");
+            }
+            "cursor_import_file" => {
+                let owner = self.main_hwnd();
+                let files = sys::open_files(owner, "导入 Windows 指针", "鼠标指针\0*.cur;*.ani\0所有文件\0*.*\0\0", false);
+                if let Some(src) = files.first() {
+                    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                    if matches!(ext.as_str(), "cur" | "ani") {
+                        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+                        let name = format!("pointer-{stamp}.{ext}");
+                        let out = self.paths.cursors.join("imported").join(&name);
+                        if std::fs::copy(src, &out).is_ok() {
+                            if self.cfg.cursor.previous.is_empty() {
+                                self.cfg.cursor.previous = sys::cursor_registry_values();
+                            }
+                            let mut values = BTreeMap::new();
+                            let path = out.to_string_lossy().to_string();
+                            values.insert("Arrow".to_string(), path.clone());
+                            values.insert("Hand".to_string(), path);
+                            sys::apply_cursor_values(&values);
+                            self.cfg.cursor.scheme = "imported".into();
+                            self.cfg.cursor.imported_file = name;
+                            self.cfg.save(&self.paths.config_file);
+                            self.prev_cfg = self.cfg.clone();
+                            self.push_state();
+                            self.toast(id, "指针文件已导入并应用");
+                        }
+                    }
+                }
+            }
             "cursor_apply" => {
                 let scheme = json_str(&v, "scheme").unwrap_or_default();
                 let images = v.get("images").and_then(|x| x.as_object()).cloned().unwrap_or_default();
@@ -736,6 +910,7 @@ impl App {
                 };
                 sys::apply_cursor_values(&values);
                 self.cfg.cursor.scheme = "default".into();
+                self.cfg.cursor.imported_file.clear();
                 self.cfg.save(&self.paths.config_file);
                 self.prev_cfg = self.cfg.clone();
                 self.push_state();
@@ -788,6 +963,12 @@ impl App {
                 }
             }
             "reset_defaults" => {
+                let cursor_values = if self.cfg.cursor.previous.is_empty() {
+                    sys::default_cursor_values()
+                } else {
+                    self.cfg.cursor.previous.clone()
+                };
+                sys::apply_cursor_values(&cursor_values);
                 let autostart = self.cfg.general.autostart;
                 let mut cfg = Config::default();
                 cfg.general.autostart = autostart;
@@ -928,6 +1109,30 @@ impl App {
     }
 }
 
+fn folder_items(folder: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    if folder.trim().is_empty() {
+        return out;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else { return out };
+    let mut items: Vec<(bool, String, PathBuf)> = entries.filter_map(|entry| {
+        let entry = entry.ok()?;
+        let path = entry.path();
+        let is_dir = entry.file_type().ok()?.is_dir();
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !is_dir && !matches!(ext.as_str(), "exe" | "lnk" | "url" | "bat" | "cmd") {
+            return None;
+        }
+        let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| util::file_name(&path));
+        Some((is_dir, name, path))
+    }).collect();
+    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    for (is_dir, name, path) in items.into_iter().take(40) {
+        out.push(json!({ "name": name, "path": path.to_string_lossy(), "isDir": is_dir }));
+    }
+    out
+}
+
 fn insert_json_path(v: &mut Value, parts: &[&str], value: Value) -> bool {
     if parts.is_empty() {
         return false;
@@ -1050,6 +1255,7 @@ fn main() {
     let paths = Paths::init();
     util::set_log_file(paths.data.join("app.log"));
     log("CJX desktop 启动");
+    std::panic::set_hook(Box::new(|info| log(format!("程序崩溃: {}", info))));
 
     if sys::single_instance().is_none() {
         log("检测到已有实例，聚焦主界面");
@@ -1058,6 +1264,7 @@ fn main() {
     }
 
     let cfg = Config::load(&paths.config_file);
+    log("配置加载完成");
     let port = match server::start(paths.clone()) {
         Ok(p) => p,
         Err(e) => {
@@ -1066,6 +1273,7 @@ fn main() {
         }
     };
 
+    log(format!("本地服务已启动: {}", port));
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let mut app = match App::new(proxy.clone(), paths, cfg, port, &event_loop) {
@@ -1088,6 +1296,17 @@ fn main() {
         });
     }
     audio::start(proxy.clone());
+
+    // 天气更新独立于窗口显示状态，最小刷新间隔为 5 分钟。
+    {
+        let proxy = proxy.clone();
+        std::thread::spawn(move || loop {
+            if proxy.send_event(UserEvent::WeatherTick).is_err() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        });
+    }
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -1115,11 +1334,53 @@ fn main() {
             Event::UserEvent(UserEvent::StatsTick) => {
                 app.check_screen_change();
                 app.stats = app.stats_monitor.sample(app.layer_fps);
-                if let Some(webview) = app.webviews.get(&app.main_id) {
-                    let js = format!(
-                        "window.CJX && CJX.onStats({});",
-                        serde_json::to_string(&app.stats).unwrap_or_default()
-                    );
+                let stats = serde_json::to_string(&app.stats).unwrap_or_default();
+                let js = format!("window.CJX && CJX.onStats({});", stats);
+                for webview in app.webviews.values() {
+                    let _ = webview.evaluate_script(&js);
+                }
+                let running = sys::running_process_names();
+                let dock_running: Vec<bool> = app.cfg.dock.apps.iter().map(|dock_app| {
+                    PathBuf::from(&dock_app.path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                        .map(|n| running.contains(&n))
+                        .unwrap_or(false)
+                }).collect();
+                if let Some(id) = app.dock_id {
+                    if let Some(webview) = app.webviews.get(&id) {
+                        let js = format!("window.CJX && CJX.onDockRunning({});", serde_json::to_string(&dock_running).unwrap_or_default());
+                        let _ = webview.evaluate_script(&js);
+                    }
+                }
+                let paused = sys::should_pause_wallpaper(
+                    app.cfg.wallpaper.pause_fullscreen,
+                    app.cfg.wallpaper.pause_battery,
+                );
+                if paused != app.wallpaper_paused {
+                    app.wallpaper_paused = paused;
+                    if let Some(id) = app.layer_id {
+                        if let Some(webview) = app.webviews.get(&id) {
+                            let _ = webview.evaluate_script(&format!("window.CJX && CJX.onPause({});", paused));
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::WeatherTick) => app.request_weather(false),
+            Event::UserEvent(UserEvent::WeatherUpdated(data)) => {
+                app.weather_busy = false;
+                if app.cfg.weather.enabled {
+                    app.weather = data;
+                }
+                app.push_state();
+            }
+            Event::UserEvent(UserEvent::WeatherSearchResult { id, result }) => {
+                if let Some(webview) = app.webviews.get(&id) {
+                    let payload = match result {
+                        Ok(results) => json!({ "ok": true, "results": results }),
+                        Err(error) => json!({ "ok": false, "results": [], "error": error }),
+                    };
+                    let js = format!("window.CJX && CJX.onWeatherSearch({});", payload);
                     let _ = webview.evaluate_script(&js);
                 }
             }

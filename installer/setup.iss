@@ -1,7 +1,7 @@
 ﻿; CJX desktop 安装脚本（Inno Setup 6）
 #define MyAppName "CJX desktop"
-#define MyAppVersion "1.2.0"
-#define MyAppPublisher "CJX Studio"
+#define MyAppVersion "1.2.1"
+#define MyAppPublisher "陈俊熹"
 #define MyAppExeName "cjx-desktop.exe"
 #define MyAppId "{{B7E4C1F2-8D3A-4E6B-9C21-5A7F60D4E912}"
 
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-AppCopyright=Copyright (C) 2026 CJX Studio
+AppCopyright=Copyright (C) 2026 陈俊熹
 DefaultDirName={localappdata}\Programs\CJX desktop
 DefaultGroupName=CJX desktop
 DisableProgramGroupPage=yes
@@ -38,12 +38,12 @@ RestartApplications=no
 AppMutex=CJX_Desktop_SingleInstance_2026
 SetupLogging=yes
 ShowLanguageDialog=no
-VersionInfoVersion=1.2.0.0
+VersionInfoVersion=1.2.1.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=CJX desktop 安装程序
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
-VersionInfoCopyright=Copyright (C) 2026 CJX Studio
+VersionInfoCopyright=Copyright (C) 2026 陈俊熹
 DisableWelcomePage=no
 
 [Languages]
@@ -55,7 +55,6 @@ Name: "startup"; Description: "开机自动启动 CJX desktop（桌面特效常�
 
 [Files]
 Source: "..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "EULA.txt"; DestDir: "{app}"; Flags: ignoreversion
 

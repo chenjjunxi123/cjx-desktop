@@ -1,1243 +1,454 @@
-/* CJX desktop 主界面逻辑 */
 const CJX = {
   state: null,
-  page: 'effects',
+  page: 'wallpaper',
   effectSel: 'snow',
   history: { cpu: [], ram: [], gpu: [], fps: [] },
   cursorHotspot: { x: 0.12, y: 0.12 },
-  schemePreviews: [],
+  places: [],
+  searching: false,
+  searchError: '',
+};
+
+const ICONS = {
+  wallpaper: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 4 4-5 4 4"/>',
+  widgets: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  interact: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/>',
+  dock: '<rect x="3" y="14" width="18" height="7" rx="3"/><path d="M7 10V7h3v3M14 10V4h3v6"/>',
+  weather: '<path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11-2A5 5 0 0 0 7 18z"/><path d="M8 21h8"/>',
+  mods: '<path d="M4 7h10M18 7h2M4 17h3M11 17h9M4 12h6M14 12h6"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="17" r="2"/><circle cx="12" cy="12" r="2"/>',
+  cursor: '<path d="M5 3l14 9-6.2 1.4 3.2 6.6-3 1.4-3.2-6.7L5 21z"/>',
+  monitor: '<path d="M3 12h4l2-6 4 12 2-6h6"/><rect x="2" y="3" width="20" height="18" rx="3"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>',
 };
 
 const NAV = [
-  { id: 'effects', name: '特效', icon: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.2"/>' },
-  { id: 'workshop', name: '创意工坊', icon: '<path d="M4 20h16"/><path d="M6 20V9l6-4 6 4v11"/><path d="M10 20v-5h4v5"/>' },
-  { id: 'wallpaper', name: '壁纸', icon: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m5 18 5-5 3.5 3.5L17 13l3 3"/>' },
-  { id: 'cursor', name: '指针', icon: '<path d="M5 3l14 9-6.2 1.4 3.2 6.6-3 1.4-3.2-6.7L5 21z"/>' },
-  { id: 'dock', name: 'Dock 栏', icon: '<rect x="3" y="14" width="18" height="7" rx="2"/><rect x="6" y="6" width="4" height="4" rx="1"/><rect x="12" y="3" width="4" height="4" rx="1"/><rect x="17" y="6" width="4" height="4" rx="1"/>' },
-  { id: 'appearance', name: '系统外观', icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>' },
+  ['wallpaper', '动态壁纸'], ['widgets', '桌面组件'], ['interact', '桌面互动'], ['dock', 'Dock 栏'],
+  ['weather', '真实天气'], ['mods', '系统模组'], ['cursor', '鼠标指针'], ['monitor', '资源监控'],
 ];
-
-const NAV_FOOT = [
-  { id: 'progress', name: '进度', icon: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>' },
-  { id: 'settings', name: '设置', icon: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>' },
-];
-
-const PAGE_META = {
-  effects: { title: '特效', desc: '雪花、雨夜、星尘、樱花、萤火与音频律动，可任意叠加，实时同步到桌面层。' },
-  workshop: { title: '创意工坊', desc: '精选的桌面主题组合，一键套用壁纸、特效与卡片配色。' },
-  wallpaper: { title: '壁纸', desc: '内置动态壁纸与静态壁纸，也支持导入本地图片与视频，一键切换。' },
-  cursor: { title: '指针', desc: '内置指针方案，也可以用自己的图片生成指针，随时恢复系统默认。' },
-  dock: { title: 'Dock 栏', desc: '把常用应用放进 Dock，支持位置、图标大小、放大倍率与自动隐藏。' },
-  appearance: { title: '系统外观', desc: '深色模式、透明效果、桌面图标与任务栏设置，一键同步到系统。' },
-  progress: { title: '进度', desc: '桌面美化完成度、资源占用与运行状态，全部集中在这里。' },
-  settings: { title: '设置', desc: '开机自启、主题包导入导出、恢复默认与关于信息。' },
+const META = {
+  wallpaper: ['动态壁纸', '图片、视频与程序动画壁纸，支持画面调整、播放速度和智能暂停。'],
+  widgets: ['桌面组件', '时钟、农历日历、天气、倒计时、便签、待办、系统状态、音乐与应用文件夹。'],
+  interact: ['桌面互动', '天气粒子、乐器、星尘圣诞树、锦鲤、光绘、水雾、涟漪与音频互动。'],
+  dock: ['Dock 栏', '应用启动、运行指示、回收站、位置、放大、材质与自动隐藏。'],
+  weather: ['真实天气', '自动定位或搜索城市，让桌面天气与窗外实时天气保持一致。'],
+  mods: ['系统模组', '安全、可恢复的当前用户系统设置，不注入或修改第三方进程。'],
+  cursor: ['鼠标指针', '应用完整指针方案，导入 CUR / ANI 文件，或从图片生成专属指针。'],
+  monitor: ['资源监控', '查看程序自身的 CPU、内存、GPU 与桌面层帧率。'],
+  settings: ['设置', '开机启动、主题包、数据目录、用户协议与关于信息。'],
 };
-
 const EFFECTS = [
-  { id: 'snow', name: '雪花飘落', icon: '❄', desc: '轻盈雪花随微风缓缓落下', def: { count: 140, speed: 1, size: 1, color: '#ffffff' }, tags: ['冬季', '轻量'] },
-  { id: 'rain', name: '雨夜', icon: '🌧', desc: '斜风雨丝，适合深色壁纸', def: { count: 180, speed: 1.5, size: 1, color: '#a8d8ff' }, tags: ['氛围', '动态'] },
-  { id: 'star', name: '星尘闪烁', icon: '✨', desc: '缓慢漂浮的微光星尘', def: { count: 100, speed: 0.5, size: 1, color: '#ffe9a8' }, tags: ['静谧', 'GPU'] },
-  { id: 'sakura', name: '樱花飘落', icon: '🌸', desc: '花瓣旋转飘落，柔和浪漫', def: { count: 60, speed: 0.8, size: 1, color: '#ffb7d5' }, tags: ['唯美', '动态'] },
-  { id: 'firefly', name: '萤火流光', icon: '🪄', desc: '缓慢游走的荧光光点', def: { count: 50, speed: 0.7, size: 1, color: '#c8ff8a' }, tags: ['梦幻', '轻量'] },
+  { id: 'snow', name: '雪花', mark: '雪', desc: '随风飘落的柔和雪花', particle: 1, def: [140, 1, 1, '#ffffff'] },
+  { id: 'rain', name: '雨幕', mark: '雨', desc: '斜风雨丝与落地涟漪', particle: 1, def: [180, 1.5, 1, '#a8d8ff'] },
+  { id: 'star', name: '星尘', mark: '星', desc: '缓慢漂浮并闪烁的微光', particle: 1, def: [100, .5, 1, '#ffe9a8'] },
+  { id: 'sakura', name: '樱花', mark: '樱', desc: '旋转飘落的花瓣', particle: 1, def: [60, .8, 1, '#ffb7d5'] },
+  { id: 'firefly', name: '萤火', mark: '萤', desc: '游走呼吸的荧光点', particle: 1, def: [50, .7, 1, '#c8ff8a'] },
+  { id: 'fog', name: '大雾', mark: '雾', desc: '流动雾气遮蔽远景', particle: 0 },
+  { id: 'frost', name: '结霜', mark: '霜', desc: '温度越低，边缘冰霜越厚', particle: 0 },
+  { id: 'thunder', name: '雷电', mark: '雷', desc: '闪电照亮桌面并伴随闪光', particle: 0 },
+  { id: 'hail', name: '冰雹', mark: '雹', desc: '冰粒快速坠落撞击玻璃', particle: 1, def: [55, 1.8, 1, '#d9f3ff'] },
+  { id: 'dust', name: '沙尘', mark: '沙', desc: '黄色尘粒横向掠过屏幕', particle: 1, def: [170, 1, 1, '#d7b778'] },
+  { id: 'cloud', name: '阴云', mark: '云', desc: '柔和云层阴影缓慢移动', particle: 0 },
+  { id: 'tree', name: '星尘圣诞树', mark: '树', desc: '自转、拖动，点击散开或聚合', particle: 0 },
+  { id: 'piano', name: '桌面钢琴', mark: '琴', desc: '点击琴键演奏音符', particle: 0 },
+  { id: 'guzheng', name: '桌面古筝', mark: '筝', desc: '点击琴弦拨奏五声音阶', particle: 0 },
+  { id: 'music_box', name: '音乐盒', mark: '盒', desc: '点击音筒演奏清脆音符', particle: 0 },
+  { id: 'rhythm', name: '节奏光点', mark: '律', desc: '光点随系统声音节拍跳动', particle: 0 },
+  { id: 'light_paint', name: '鼠标光绘', mark: '绘', desc: '鼠标移动留下渐变光轨', particle: 0 },
+  { id: 'kite', name: '风筝', mark: '筝', desc: '风筝与长线跟随鼠标舞动', particle: 0 },
+  { id: 'fishing', name: '桌面钓鱼', mark: '钓', desc: '点击水面下竿，天气和时间影响收获', particle: 0 },
+  { id: 'koi', name: '锦鲤池', mark: '鲤', desc: '点击投食，锦鲤会聚向食物', particle: 0 },
+  { id: 'music_aurora', name: '音乐极光', mark: '光', desc: '极光波纹跟随音频频谱起伏', particle: 0 },
+  { id: 'reflection', name: '水面倒影', mark: '影', desc: '桌面底部出现柔波倒影', particle: 0 },
+  { id: 'vortex', name: '全屏旋焦', mark: '旋', desc: '中心清晰，四周旋转拖影', particle: 0 },
+  { id: 'mist', name: '玻璃水雾', mark: '雾', desc: '移动鼠标擦清玻璃上的水雾', particle: 0 },
+  { id: 'water_ripple', name: '水幕涟漪', mark: '涟', desc: '点击桌面荡开水波', particle: 0 },
+  { id: 'daynight', name: '昼夜光影', mark: '昼', desc: '根据真实昼夜或本地时间改变色温', particle: 0 },
 ];
-
-const ANIM_WALLPAPERS = [
-  { id: 'aurora', name: '极光流', cls: 'anim-aurora-bg', desc: '流动的极光渐变' },
-  { id: 'starfield', name: '星空', cls: 'anim-stars-bg', desc: '深空星点闪烁' },
-  { id: 'flow', name: '流光', cls: 'anim-flow-bg', desc: '缓慢流动的渐变' },
-  { id: 'sakura', name: '樱花夜', cls: 'anim-sakura-bg', desc: '夜色与花影' },
+const ANIMS = [
+  ['aurora', '极光流', 'anim-aurora-bg', '流动的极光渐变'], ['starfield', '星空', 'anim-stars-bg', '深空星点闪烁'],
+  ['flow', '流光', 'anim-flow-bg', '缓慢流动的渐变'], ['sakura', '樱花夜', 'anim-sakura-bg', '夜色与花影'],
 ];
-
-const CURSOR_SCHEMES = [
-  { id: 'cjx-neon', name: 'CJX 霓虹', desc: '粉紫描边 · 自带辉光', theme: { fill: '#ffffff', stroke: '#2a0f2e', accent: '#ff3d71', glow: true } },
-  { id: 'cjx-minimal', name: 'CJX 极简', desc: '纯白填充 · 深色描边', theme: { fill: '#ffffff', stroke: '#111111', accent: '#ffffff', glow: false } },
-  { id: 'cjx-glass', name: 'CJX 玻璃', desc: '冰蓝半透明质感', theme: { fill: '#dff1ff', stroke: '#0c2b4a', accent: '#7fd4ff', glow: true } },
+const WALL_LABELS = { 'builtin-aurora.jpg': '极光', 'builtin-rose.jpg': '玫瑰雾', 'builtin-ocean.jpg': '深海', 'builtin-dusk.jpg': '暮色山峦', 'builtin-neon.jpg': '霓虹网格', 'builtin-dawn.jpg': '晨雾' };
+const CURSORS = [
+  { id: 'cjx-neon', name: '霓虹', desc: '粉紫描边与辉光', theme: { fill: '#fff', stroke: '#2a0f2e', accent: '#ff5d8f', glow: true } },
+  { id: 'cjx-minimal', name: '极简', desc: '纯白填充与深色描边', theme: { fill: '#fff', stroke: '#111', accent: '#fff', glow: false } },
+  { id: 'cjx-glass', name: '冰蓝玻璃', desc: '冰蓝半透明质感', theme: { fill: '#dff1ff', stroke: '#0c2b4a', accent: '#7fd4ff', glow: true } },
 ];
-
 const CURSOR_KINDS = ['Arrow', 'Help', 'AppStarting', 'Wait', 'Crosshair', 'IBeam', 'NWPen', 'No', 'SizeNS', 'SizeWE', 'SizeNWSE', 'SizeNESW', 'SizeAll', 'UpArrow', 'Hand', 'Pin', 'Person'];
-const CURSOR_HOTSPOTS = {
-  Arrow: [8, 4], Help: [8, 4], AppStarting: [8, 4], Wait: [32, 32], Crosshair: [32, 32],
-  IBeam: [32, 32], NWPen: [12, 52], No: [32, 32], SizeNS: [32, 32], SizeWE: [32, 32],
-  SizeNWSE: [32, 32], SizeNESW: [32, 32], SizeAll: [32, 32], UpArrow: [32, 8],
-  Hand: [30, 18], Pin: [32, 56], Person: [32, 12],
-};
-
-const WALL_LABELS = {
-  'builtin-aurora.jpg': '极光', 'builtin-rose.jpg': '玫瑰雾', 'builtin-ocean.jpg': '深海',
-  'builtin-dusk.jpg': '暮色山峦', 'builtin-neon.jpg': '霓虹网格', 'builtin-dawn.jpg': '晨雾',
-};
-const ANIM_LABELS = { aurora: '极光流', starfield: '星空', flow: '流光', sakura: '樱花夜' };
-
-const $ = (sel) => document.querySelector(sel);
+const CURSOR_HOTSPOTS = { Arrow: [8, 4], Help: [8, 4], AppStarting: [8, 4], Wait: [32, 32], Crosshair: [32, 32], IBeam: [32, 32], NWPen: [12, 52], No: [32, 32], SizeNS: [32, 32], SizeWE: [32, 32], SizeNWSE: [32, 32], SizeNESW: [32, 32], SizeAll: [32, 32], UpArrow: [32, 8], Hand: [30, 18], Pin: [32, 56], Person: [32, 12] };
+const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const pct = (v) => Math.round(v);
+const cfg = () => CJX.state.config;
+const effectDef = (id) => EFFECTS.find((e) => e.id === id);
+const effectName = (id) => (effectDef(id) || {}).name || id;
+const icon = (name) => `<svg viewBox="0 0 24 24">${ICONS[name] || ICONS.widgets}</svg>`;
 
-CJX.send = function (action, extra) {
-  const msg = Object.assign({ action }, extra || {});
-  try { window.ipc.postMessage(JSON.stringify(msg)); } catch (e) { console.warn(e); }
-};
-
-CJX.onState = function (state) {
+CJX.send = (action, extra) => { try { window.ipc.postMessage(JSON.stringify(Object.assign({ action }, extra || {}))); } catch (_) {} };
+CJX.onState = (state) => {
   const first = !CJX.state;
   CJX.state = state;
-  if (!state) return;
-  if (first) {
-    renderNav();
-    CJX.page = 'effects';
-  }
-  if (!PAGE_META[CJX.page]) CJX.page = 'effects';
-  updateSidebar();
+  if (first) { renderNav(); CJX.page = 'wallpaper'; }
+  if (!META[CJX.page]) CJX.page = 'wallpaper';
+  updateShell();
   renderPage();
-  const layerStatus = document.getElementById('layerStatus');
-  if (layerStatus) {
-    layerStatus.textContent = state.layerSupported ? '桌面层运行中 · ' + (state.layerFps || 0) + ' FPS' : '当前系统不支持动态桌面层';
-  }
-  const version = document.getElementById('version');
-  if (version) version.textContent = 'v' + state.version;
+  $('#version').textContent = 'v' + state.version;
+  $('#layerStatus').textContent = state.layerSupported ? `桌面层运行中 · ${state.layerFps || 0} FPS` : '当前系统不支持动态桌面层';
 };
-
-CJX.onStats = function (stats) {
+CJX.onStats = (stats) => {
   if (!CJX.state) return;
   CJX.state.stats = stats;
   const h = CJX.history;
-  h.cpu.push(stats.cpu); h.ram.push(stats.ram); h.gpu.push(stats.gpu); h.fps.push(stats.fps);
-  Object.keys(h).forEach((k) => { if (h[k].length > 60) h[k].shift(); });
-  if (CJX.page === 'progress') updateStats();
-  const layerStatus = document.getElementById('layerStatus');
-  if (layerStatus && CJX.state.layerSupported) layerStatus.textContent = '桌面层运行中 · ' + (stats.fps || 0) + ' FPS';
+  ['cpu', 'ram', 'gpu', 'fps'].forEach((k) => { h[k].push(stats[k] || 0); if (h[k].length > 60) h[k].shift(); });
+  if (CJX.page === 'monitor') updateStats();
+  if (CJX.state.layerSupported) $('#layerStatus').textContent = `桌面层运行中 · ${stats.fps || 0} FPS`;
 };
-
-CJX.onAudio = function () {};
-
-CJX.toast = function (msg) {
+CJX.onDockRunning = () => {};
+CJX.onWeatherSearch = (payload) => {
+  CJX.searching = false;
+  CJX.places = payload.results || [];
+  CJX.searchError = payload.error || '';
+  if (CJX.page === 'weather') renderPage();
+};
+CJX.toast = (msg) => {
   const el = $('#toast');
-  if (!el) return;
   el.textContent = msg;
   el.classList.add('show');
-  clearTimeout(CJX._toastTimer);
-  CJX._toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  clearTimeout(CJX.toastTimer);
+  CJX.toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
 };
-
-CJX.goto = function (page) {
-  if (!PAGE_META[page]) return;
+CJX.goto = (page) => {
+  if (!META[page]) return;
   CJX.page = page;
-  updateSidebar();
+  updateShell();
   renderPage();
-  document.querySelector('.content').scrollTop = 0;
+  $('.content').scrollTop = 0;
 };
-
-function navHtml(list) {
-  return list.map((n) => `
-    <div class="nav-item" data-act="goto" data-page="${n.id}">
-      <svg viewBox="0 0 24 24">${n.icon}</svg>
-      <span>${n.name}</span>
-    </div>`).join('');
-}
 
 function renderNav() {
-  const nav = $('#nav');
-  if (nav) nav.innerHTML = navHtml(NAV);
-  const foot = $('#navFoot');
-  if (foot) foot.innerHTML = navHtml(NAV_FOOT);
+  const html = NAV.map(([id, name]) => `<div class="nav-item" data-act="goto" data-page="${id}">${icon(id)}<span>${name}</span></div>`).join('');
+  $('#nav').innerHTML = html;
+  $('#navFoot').innerHTML = `<div class="nav-item" data-act="goto" data-page="settings">${icon('settings')}<span>设置</span></div><div class="author">作者：陈俊熹</div>`;
 }
-
-function updateSidebar() {
-  document.querySelectorAll('.nav-item').forEach((el) => {
-    el.classList.toggle('active', el.dataset.page === CJX.page);
-  });
-  const meta = PAGE_META[CJX.page] || { title: '', desc: '' };
-  const title = $('#pageTitle');
-  const desc = $('#pageDesc');
-  const top = $('#topTitle');
-  if (title) title.textContent = meta.title;
-  if (desc) desc.textContent = meta.desc;
-  if (top) top.textContent = meta.title;
+function updateShell() {
+  document.querySelectorAll('.nav-item').forEach((el) => el.classList.toggle('active', el.dataset.page === CJX.page));
+  const meta = META[CJX.page];
+  $('#pageTitle').textContent = meta[0];
+  $('#pageDesc').textContent = meta[1];
+  $('#topTitle').textContent = meta[0];
 }
-
 function renderPage() {
-  const fn = {
-    effects: pageEffects, workshop: pageWorkshop, wallpaper: pageWallpaper, cursor: pageCursor,
-    dock: pageDock, appearance: pageAppearance, progress: pageProgress, settings: pageSettings,
-  }[CJX.page];
-  $('#headActions').innerHTML = (headActions()[CJX.page] || '');
-  const pageEl = $('#page');
-  pageEl.classList.remove('page-enter');
-  void pageEl.offsetWidth;
-  pageEl.classList.add('page-enter');
-  pageEl.innerHTML = fn ? fn() : '';
+  const fn = { wallpaper: pageWallpaper, widgets: pageWidgets, interact: pageInteract, dock: pageDock, weather: pageWeather, mods: pageMods, cursor: pageCursor, monitor: pageMonitor, settings: pageSettings }[CJX.page];
+  $('#headActions').innerHTML = headActions()[CJX.page] || '';
+  $('#page').innerHTML = fn ? fn() : '';
+  $('#page').classList.remove('page-enter');
+  void $('#page').offsetWidth;
+  $('#page').classList.add('page-enter');
   afterRender();
 }
-
-const headActions = () => ({
-  wallpaper: `
-    <button class="btn" data-act="pick-wall" data-kind="image"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>导入图片</button>
-    <button class="btn" data-act="pick-wall" data-kind="video"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>导入视频</button>`,
-  effects: `<button class="btn" data-act="save-preset"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/></svg>保存组合</button>`,
-  dock: `<button class="btn primary" data-act="dock-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>添加应用</button>`,
-  cursor: `<button class="btn" data-act="cursor-restore">恢复系统默认</button>`,
-  settings: `<button class="btn danger" data-act="quit">退出 CJX desktop</button>`,
-  workshop: `<button class="btn ghost" data-act="goto" data-page="effects">自定义特效</button>`,
-});
-
-function afterRender() {
-  if (CJX.page === 'cursor') {
-    document.querySelectorAll('canvas[data-cursor-kind]').forEach((cv) => {
-      const scheme = CURSOR_SCHEMES.find((s) => s.id === cv.dataset.scheme) || CURSOR_SCHEMES[0];
-      drawCursorPreview(cv, cv.dataset.cursorKind, scheme.theme);
-    });
-    paintCustomHotspot();
-  }
-  if (CJX.page === 'progress') updateStats();
-  if (CJX.page === 'effects') {
-    document.querySelectorAll('.effect-editor').forEach((box) => {
-      if (box.dataset.effect !== CJX.effectSel) box.style.display = 'none';
-    });
-  }
+function headActions() {
+  return {
+    wallpaper: '<button class="btn" data-act="pick-wall" data-kind="image">导入图片</button><button class="btn primary" data-act="pick-wall" data-kind="video">导入视频</button>',
+    interact: '<button class="btn" data-act="save-preset">保存当前组合</button>',
+    dock: '<button class="btn primary" data-act="dock-add">添加应用</button>',
+    weather: '<button class="btn primary" data-act="weather-refresh">立即刷新</button>',
+    mods: '<button class="btn" data-act="mods-restore">恢复默认</button><button class="btn danger" data-act="restart-explorer">重启资源管理器</button>',
+    cursor: '<button class="btn" data-act="cursor-import">导入 CUR / ANI</button><button class="btn ghost" data-act="cursor-restore">恢复系统默认</button>',
+    settings: '<button class="btn danger" data-act="quit">退出 CJX desktop</button>',
+  };
 }
-
-/* ---------------- 概览 ---------------- */
-function currentWallpaperLabel() {
-  const w = CJX.state.config.wallpaper;
-  if (w.kind === 'anim') return ANIM_LABELS[w.value] || '动态壁纸';
+function section(title, sub, body, action = '') {
+  return `<section class="section"><div class="section-head"><div><div class="section-title">${title}</div><div class="section-sub">${sub}</div></div>${action}</div>${body}</section>`;
+}
+function switchRow(path, title, desc, checked) {
+  return `<div class="row"><div class="row-main"><div class="row-title">${title}</div><div class="row-sub">${desc}</div></div><label class="switch"><input type="checkbox" data-act="set" data-path="${path}" ${checked ? 'checked' : ''}><span></span></label></div>`;
+}
+function settingCard(path, title, desc, checked) {
+  return `<div class="setting-card"><div><div class="sc-title">${title}</div><div class="sc-desc">${desc}</div></div><label class="switch"><input type="checkbox" data-act="set" data-path="${path}" ${checked ? 'checked' : ''}><span></span></label></div>`;
+}
+function rangeRow(path, title, min, max, step, value, unit = '', multiplier = 1) {
+  const shown = Number(value) * multiplier;
+  return `<div class="editor-row"><div class="editor-label">${title}</div><input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-act="set" data-path="${path}" data-number="1" data-unit="${unit}" data-multiplier="${multiplier}"><div class="editor-val">${Math.round(shown * 100) / 100}${unit}</div></div>`;
+}
+function selectRow(path, title, value, options) {
+  return `<div class="editor-row"><div class="editor-label">${title}</div><select data-act="set" data-path="${path}">${options.map(([v, n]) => `<option value="${v}" ${value === v ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="flex-space"></div></div>`;
+}
+function currentWallpaper() {
+  const w = cfg().wallpaper;
+  if (w.kind === 'anim') return (ANIMS.find((a) => a[0] === w.value) || [, '动态壁纸'])[1];
   if (w.kind === 'video') return '视频壁纸';
   return WALL_LABELS[w.value] || '自定义图片';
 }
 
-function cursorSchemeName() {
-  const id = CJX.state.config.cursor.scheme;
-  if (id === 'custom') return '自定义图片';
-  const s = CURSOR_SCHEMES.find((x) => x.id === id);
-  return s ? s.name : '系统默认';
-}
-
-function pageOverview() {
-  const c = CJX.state.config;
-  const effectCount = c.effects.active.length + (c.effects.audio ? 1 : 0);
-  return `
-  <div class="hero">
-    <div class="hero-left">
-      <div class="hero-badge">★ 完全免费 · 无广告 · 本地运行</div>
-      <h2>让桌面<span>焕然一新</span>，<br>只需一个 CJX desktop。</h2>
-      <p>动态壁纸、桌面特效、指针美化、Dock 栏，把桌面美化工具的常用能力集中在一起。所有效果都在桌面图标下方运行，不遮挡、不打扰。</p>
-      <div class="hero-actions">
-        <button class="btn primary" data-act="preset" data-id="neon">一键霓虹夜</button>
-        <button class="btn" data-act="preset" data-id="aurora">极光氛围</button>
-        <button class="btn ghost" data-act="preset" data-id="minimal">极简桌面</button>
-      </div>
-    </div>
-    <div class="hero-right">
-      <div class="hero-orb"><span class="ring"></span><span class="mark">CJX</span></div>
-    </div>
-  </div>
-
-  <div class="status-grid">
-    <div class="status-card"><div class="glow"></div>
-      <div class="st-head"><span class="st-name">当前壁纸</span><span class="mini-tag">${c.wallpaper.kind === 'anim' ? '动态' : c.wallpaper.kind === 'video' ? '视频' : '图片'}</span></div>
-      <div class="st-val">${esc(currentWallpaperLabel())}</div>
-      <div class="st-sub">${CJX.state.layerSupported ? '桌面层渲染中' : '仅静态壁纸'}</div>
-    </div>
-    <div class="status-card"><div class="glow"></div>
-      <div class="st-head"><span class="st-name">桌面特效</span>
-        <label class="switch"><input type="checkbox" data-act="effects-master" ${effectCount > 0 ? 'checked' : ''}><span></span></label></div>
-      <div class="st-val">${effectCount} 个已启用</div>
-      <div class="st-sub">${c.effects.active.map((e) => (EFFECTS.find((x) => x.id === e) || {}).name || e).join(' · ') || '未启用'}</div>
-    </div>
-    <div class="status-card"><div class="glow"></div>
-      <div class="st-head"><span class="st-name">Dock 栏</span>
-        <label class="switch"><input type="checkbox" data-act="toggle-dock" ${c.dock.enabled ? 'checked' : ''}><span></span></label></div>
-      <div class="st-val">${c.dock.enabled ? '已开启' : '已关闭'}</div>
-      <div class="st-sub">${c.dock.apps.length} 个应用 · ${({ bottom: '底部', top: '顶部', left: '左侧', right: '右侧' })[c.dock.position] || '底部'}</div>
-    </div>
-    <div class="status-card"><div class="glow"></div>
-      <div class="st-head"><span class="st-name">指针方案</span><span class="mini-tag">可恢复</span></div>
-      <div class="st-val">${esc(cursorSchemeName())}</div>
-      <div class="st-sub"><button class="btn small ghost" data-act="goto" data-page="cursor">更换指针</button></div>
-    </div>
-  </div>
-
-  <div class="section" style="margin-top:20px">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>快速上手</div>
-      <div class="section-sub">三步就能得到视频里的桌面效果</div></div></div>
-    <div class="tips">
-      <div class="tip-card"><div class="tip-icon"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg></div>
-        <div><div class="tip-title">1. 选择壁纸</div><div class="tip-desc">在「壁纸」中挑一张动态或静态壁纸，动态壁纸会显示在桌面图标下方。</div></div></div>
-      <div class="tip-card"><div class="tip-icon"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg></div>
-        <div><div class="tip-title">2. 叠加特效</div><div class="tip-desc">在「桌面特效」中开启雪花、星尘等效果，还能开启音频律动跟随系统声音。</div></div></div>
-      <div class="tip-card"><div class="tip-icon"><svg viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 13V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v6"/></svg></div>
-        <div><div class="tip-title">3. 整理 Dock</div><div class="tip-desc">把常用应用拖进「Dock 栏」，调整大小与位置，随时一键启动。</div></div></div>
-      <div class="tip-card"><div class="tip-icon"><svg viewBox="0 0 24 24"><path d="M5 3l14 9-6.2 1.4 3.2 6.6-3 1.4-3.2-6.7L5 21z"/></svg></div>
-        <div><div class="tip-title">4. 换上指针</div><div class="tip-desc">「指针」里提供三套方案，也可以导入图片生成专属光标，随时恢复默认。</div></div></div>
-    </div>
-  </div>`;
-}
-
-/* ---------------- 壁纸 ---------------- */
 function pageWallpaper() {
-  const c = CJX.state.config;
-  const wp = c.wallpaper;
-  const animCards = ANIM_WALLPAPERS.map((a) => {
-    const active = wp.kind === 'anim' && wp.value === a.id;
-    return `<div class="wall-card">
-      <div class="wall-thumb anim-thumb ${a.cls}">${active ? '<span class="active-tag">使用中</span>' : ''}<span class="tag">动态</span></div>
-      <div class="wall-body"><div class="wall-name">${a.name}<span class="kind">${a.desc}</span></div>
-        <div class="wall-actions"><button class="btn small primary" data-act="apply-wall" data-kind="anim" data-value="${a.id}">设为动态壁纸</button></div>
-      </div></div>`;
+  const w = cfg().wallpaper;
+  const anim = ANIMS.map((a) => `<div class="wall-card"><div class="wall-thumb anim-thumb ${a[2]}"><span class="tag">程序动画</span>${w.kind === 'anim' && w.value === a[0] ? '<span class="active-tag">使用中</span>' : ''}</div><div class="wall-body"><div class="wall-name">${a[1]}<span class="kind">${a[3]}</span></div><button class="btn small primary" data-act="apply-wall" data-kind="anim" data-value="${a[0]}">应用壁纸</button></div></div>`).join('');
+  const files = (CJX.state.wallpapers || []).map((f) => {
+    const video = f.kind === 'video';
+    return `<div class="wall-card"><div class="wall-thumb" style="${video ? '' : `background-image:url('${f.url}')`}">${video ? '<span class="video-mark">VIDEO</span>' : ''}<span class="tag">${video ? '视频' : f.builtin ? '内置图片' : '导入图片'}</span>${w.kind === f.kind && w.value === f.file ? '<span class="active-tag">使用中</span>' : ''}</div><div class="wall-body"><div class="wall-name">${esc(f.name)}<span class="kind">${video ? '循环播放，可调节速度与音量' : '桌面背景层实时显示'}</span></div><div class="wall-actions"><button class="btn small primary" data-act="apply-wall" data-kind="${f.kind}" data-value="${esc(f.file)}">应用</button>${video ? '' : `<button class="btn small" data-act="sys-wall" data-file="${esc(f.file)}">设为系统壁纸</button>`}${f.builtin ? '' : `<button class="btn small ghost" data-act="del-wall" data-file="${esc(f.file)}">删除</button>`}</div></div></div>`;
   }).join('');
-
-  const list = CJX.state.wallpapers || [];
-  const imported = list.map((w) => {
-    const active = wp.kind === w.kind && wp.value === w.file;
-    const isVideo = w.kind === 'video';
-    return `<div class="wall-card">
-      <div class="wall-thumb" style="${isVideo ? 'background:linear-gradient(135deg,#241b34,#120d1c);display:flex;align-items:center;justify-content:center;font-size:26px' : `background-image:url('${w.url}')`}">
-        ${isVideo ? '🎬' : ''}
-        ${active ? '<span class="active-tag">使用中</span>' : ''}
-        <span class="tag">${isVideo ? '视频' : w.builtin ? '内置' : '导入'}</span>
-      </div>
-      <div class="wall-body"><div class="wall-name">${esc(w.name)}<span class="kind">${isVideo ? '视频壁纸' : '图片壁纸'}</span></div>
-        <div class="wall-actions">
-          <button class="btn small" data-act="apply-wall" data-kind="${w.kind}" data-value="${esc(w.file)}">设为动态壁纸</button>
-          ${isVideo ? '' : `<button class="btn small ghost" data-act="sys-wall" data-file="${esc(w.file)}">设为系统壁纸</button>`}
-          ${w.builtin ? '' : `<button class="btn small ghost" data-act="del-wall" data-file="${esc(w.file)}">删除</button>`}
-        </div>
-      </div></div>`;
-  }).join('');
-
-  return `
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>动态壁纸</div>
-      <div class="section-sub">由 CJX 桌面层实时渲染，不占用任务栏、不影响图标点击</div></div>
-      <button class="btn small" data-act="pick-wall" data-kind="video">导入视频壁纸</button></div>
-    <div class="wall-grid">${animCards}</div>
-  </div>
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>图片 / 视频壁纸</div>
-      <div class="section-sub">内置 ${list.filter((w) => w.builtin).length} 张壁纸，支持导入自己的图片与视频</div></div>
-      <button class="btn small" data-act="pick-wall" data-kind="image">导入图片</button></div>
-    <div class="wall-grid">${imported || '<div class="empty-state">还没有壁纸，点击右上角导入图片或视频</div>'}</div>
-  </div>
-  <div class="hint" style="margin-top:6px">提示：动态壁纸会接管桌面背景层，退出 CJX desktop 后自动恢复系统原本的壁纸；「设为系统壁纸」会把图片直接写入 Windows 壁纸设置。</div>`;
+  const controls = `<div class="settings-block">${selectRow('wallpaper.fit', '画面适配', w.fit, [['cover', '填充屏幕'], ['contain', '完整显示'], ['stretch', '拉伸'], ['center', '居中']])}${rangeRow('wallpaper.speed', '动画 / 视频速度', .2, 3, .1, w.speed, 'x')}${rangeRow('wallpaper.volume', '视频音量', 0, 1, .05, w.volume, '%', 100)}${switchRow('wallpaper.muted', '视频静音', '关闭静音后播放壁纸视频原声', w.muted)}${rangeRow('wallpaper.brightness', '亮度', 20, 180, 1, w.brightness, '%')}${rangeRow('wallpaper.contrast', '对比度', 20, 180, 1, w.contrast, '%')}${rangeRow('wallpaper.saturation', '饱和度', 0, 200, 1, w.saturation, '%')}${rangeRow('wallpaper.hue', '色相', -180, 180, 1, w.hue, '°')}${rangeRow('wallpaper.gamma', '伽马', 30, 220, 1, w.gamma, '%')}${switchRow('wallpaper.pause_fullscreen', '全屏应用时暂停', '检测到全屏前台应用时暂停视频和互动绘制', w.pause_fullscreen)}${switchRow('wallpaper.pause_battery', '使用电池时暂停', '断开电源后暂停动态壁纸以节省电量', w.pause_battery)}</div>`;
+  return section('程序动画', '无需外部壁纸文件，实时渲染', `<div class="wall-grid">${anim}</div>`) + section('图片与视频', '支持 JPG、PNG、WebP、BMP、MP4 与 WebM', `<div class="wall-grid">${files}</div>`) + section('播放与画面', '所有修改立即同步到桌面', controls);
 }
 
-/* ---------------- 创意工坊 ---------------- */
-const WORKSHOP = [
-  {
-    id: 'aurora-night', name: '极光夜', mark: '推荐',
-    desc: '冷调极光流动壁纸，配一点点星尘，安静耐看。',
-    tags: ['冷色', '静谧', '低占用'],
-    glow: 'linear-gradient(135deg,#0f2438,#2b6f8a 45%,#7b3fa0 78%,#221a33)',
-    wall: 'aurora', effects: ['star'], audio: false,
-    sets: [{ path: 'cards.clock', value: true }, { path: 'cards.calendar', value: true }],
-  },
-  {
-    id: 'sakura-dusk', name: '樱花黄昏', mark: '',
-    desc: '樱花与花瓣一起落下，适合浅色桌面的柔和氛围。',
-    tags: ['柔和', '花瓣', '浪漫'],
-    glow: 'linear-gradient(140deg,#2a1526,#6b2f4d 50%,#c26a86 88%)',
-    wall: 'sakura', effects: ['sakura', 'star'], audio: false,
-    sets: [{ path: 'cards.clock', value: true }, { path: 'cards.music', value: true }],
-  },
-  {
-    id: 'rain-neon', name: '雨夜霓虹', mark: '',
-    desc: '深空背景加斜风雨丝，夜里最出效果的一套。',
-    tags: ['暗色', '雨丝', '氛围'],
-    glow: 'linear-gradient(150deg,#0b1020,#1d2a4a 45%,#4a2c66 82%)',
-    wall: 'starfield', effects: ['rain'], audio: true,
-    sets: [{ path: 'cards.clock', value: true }, { path: 'cards.clock24', value: true }],
-  },
-  {
-    id: 'firefly-forest', name: '萤火森林', mark: '',
-    desc: '流光底色加萤火漂浮，适合长时间做背景。',
-    tags: ['暖色', '流光', '动态'],
-    glow: 'linear-gradient(130deg,#241634,#5c2b56 40%,#8a4a5a 70%,#33203f)',
-    wall: 'flow', effects: ['firefly'], audio: false,
-    sets: [{ path: 'cards.clock', value: true }, { path: 'cards.calendar', value: false }],
-  },
-  {
-    id: 'snow-quiet', name: '冬日雪夜', mark: '',
-    desc: '深空底配细雪，干净克制，桌面图标一眼可见。',
-    tags: ['冬季', '极简', '轻量'],
-    glow: 'linear-gradient(160deg,#0d1220,#243247 55%,#3a4a60)',
-    wall: 'starfield', effects: ['snow'], audio: false,
-    sets: [{ path: 'cards.clock', value: true }, { path: 'cards.calendar', value: true }],
-  },
-  {
-    id: 'pure-dark', name: '极简纯色', mark: '',
-    desc: '不加载任何特效，只保留时钟，几乎零额外开销。',
-    tags: ['零特效', '最低开销'],
-    glow: 'linear-gradient(150deg,#141418,#232329 60%,#2d2d34)',
-    wall: 'flow', effects: [], audio: false,
-    sets: [{ path: 'cards.clock', value: true }, { path: 'cards.calendar', value: false },
-           { path: 'cards.music', value: false }],
-  },
-];
-
-function applyWorkshop(id) {
-  const w = WORKSHOP.find((x) => x.id === id);
-  if (!w || !CJX.state) return;
-  const c = CJX.state.config;
-  CJX.send('apply_wallpaper', { kind: 'anim', value: w.wall });
-  const has = new Set(c.effects.active || []);
-  const want = new Set(w.effects);
-  Array.from(has).filter((e) => !want.has(e)).forEach((e) => CJX.send('effect_toggle', { effect: e }));
-  Array.from(want).filter((e) => !has.has(e)).forEach((e) => CJX.send('effect_toggle', { effect: e }));
-  (w.sets || []).forEach((s) => CJX.send('set', { path: s.path, value: s.value }));
-  CJX.send('set', { path: 'effects.audio', value: !!w.audio });
-  CJX.toast('已应用主题：' + w.name);
+function pageWidgets() {
+  const c = cfg().cards;
+  const cards = [
+    ['clock', '时钟', '大号时间与日期'], ['calendar', '农历日历', '公历、农历与常见节日'], ['weather', '天气', '真实温度、地点与气象数据'],
+    ['monitor', '系统状态', 'CPU、内存、GPU 与帧率'], ['countdown', '倒计时', '目标日期与剩余时间'], ['notes', '便签', '在桌面记录文字'],
+    ['todo', '待办清单', '每行一项，点击切换完成'], ['app_folder', '应用文件夹', '显示所选文件夹中的应用与快捷方式'], ['music', '正在播放', '本地音乐、进度与 LRC 歌词'], ['dynamic_island', '顶部灵动岛', '音乐与系统状态聚合显示'],
+  ];
+  const grid = cards.map(([k, n, d]) => settingCard(`cards.${k}`, n, d, c[k])).join('');
+  const music = cfg().music;
+  const content = `<div class="settings-block"><div class="row"><div class="row-main"><div class="row-title">倒计时名称与目标时间</div><div class="row-sub">目标时间使用本机时区</div></div><input class="text-input short" type="text" data-act="set" data-path="cards.countdown_title" value="${esc(c.countdown_title)}"><input class="text-input" type="datetime-local" data-act="set" data-path="cards.countdown_target" value="${esc(c.countdown_target)}"></div><div class="row column"><div class="row-title">便签内容</div><textarea data-act="set" data-path="cards.notes_text" placeholder="记录一些内容">${esc(c.notes_text)}</textarea></div><div class="row column"><div class="row-title">待办事项</div><textarea data-act="set" data-path="cards.todo_text" placeholder="每行一项">${esc(c.todo_text)}</textarea></div><div class="row"><div class="row-main"><div class="row-title">应用文件夹路径</div><div class="row-sub">显示文件夹、EXE、LNK、URL、BAT 与 CMD 项目</div></div><input class="text-input path" type="text" data-act="set" data-path="cards.folder_path" value="${esc(c.folder_path)}" placeholder="例如 D:\\Apps"><button class="btn small" data-act="open-folder">打开</button></div><div class="row"><div class="row-main"><div class="row-title">音乐与歌词</div><div class="row-sub">${music.track ? esc(music.title || music.track) : '尚未选择音乐'}${music.lyrics ? ' · 已载入歌词' : ''}</div></div><button class="btn small" data-act="pick-music">选择音乐</button><button class="btn small" data-act="pick-lyrics">选择歌词</button><button class="btn small ghost" data-act="clear-music">清除</button></div></div>`;
+  return section('组件材质与布局', '组件可直接在桌面拖动，位置会自动保存', `<div class="settings-block">${selectRow('cards.material', '默认材质', c.material, [['glass', '液态玻璃'], ['dark', '深色'], ['light', '白色']])}${rangeRow('cards.scale', '组件缩放', .7, 1.5, .05, c.scale, 'x')}${switchRow('cards.clock24', '24 小时制', '关闭后使用 12 小时制', c.clock24)}</div>`) + section('显示组件', '按需开启，所有组件共享所选材质', `<div class="settings-grid">${grid}</div>`) + section('组件内容', '文本在失去焦点或按回车后保存', content);
 }
 
-function pageWorkshop() {
-  const cards = WORKSHOP.map((w) => `
-    <div class="shop-card">
-      <div class="shop-thumb" style="background:${w.glow}"><div class="glow"></div></div>
-      <div class="shop-body">
-        <div class="shop-name">${w.name}${w.mark ? `<span class="mark">${w.mark}</span>` : ''}</div>
-        <div class="shop-desc">${w.desc}</div>
-        <div class="shop-tags">${w.tags.map((t) => `<span class="mini-tag">${t}</span>`).join('')}</div>
-        <button class="btn primary" style="width:100%;justify-content:center" data-act="shop-apply" data-id="${w.id}">一键应用</button>
-      </div>
-    </div>`).join('');
-
-  return `
-  <div class="section">
-    <div class="section-head"><div>
-      <div class="section-title"><span class="dot"></span>主题组合</div>
-      <div class="section-sub">一键套用壁纸、特效与桌面卡片，应用后仍可在「特效」「壁纸」里继续微调</div>
-    </div></div>
-    <div class="shop-grid">${cards}</div>
-  </div>
-  <div class="hint">主题只修改壁纸、特效开关与卡片显示，不会改动指针、Dock 与系统外观设置。</div>`;
-}
-
-/* ---------------- 特效 ---------------- */
-function pageEffects() {
-  const c = CJX.state.config;
-  const opts = (id) => Object.assign({}, (EFFECTS.find((e) => e.id === id) || {}).def, c.effects.opts[id] || {});
+function pageInteract() {
+  const c = cfg().effects;
   const cards = EFFECTS.map((e) => {
-    const on = c.effects.active.includes(e.id);
-    return `<div class="effect-card ${on ? 'on' : ''}">
-      <div class="effect-ico">${e.icon}</div>
-      <div class="effect-info">
-        <div class="effect-name">${e.name}
-          <label class="switch" style="margin-left:auto"><input type="checkbox" data-act="effect-toggle" data-effect="${e.id}" ${on ? 'checked' : ''}><span></span></label>
-        </div>
-        <div class="effect-desc">${e.desc}</div>
-        <div class="effect-meta">${e.tags.map((t) => `<span class="mini-tag">${t}</span>`).join('')}
-          <span class="mini-tag" style="cursor:pointer" data-act="effect-select" data-effect="${e.id}">调整参数</span></div>
-      </div></div>`;
+    const on = c.active.includes(e.id);
+    return `<div class="effect-card ${on ? 'on' : ''}"><div class="effect-mark">${e.mark}</div><div class="effect-info"><div class="effect-name">${e.name}<label class="switch"><input type="checkbox" data-act="effect-toggle" data-effect="${e.id}" ${on ? 'checked' : ''}><span></span></label></div><div class="effect-desc">${e.desc}</div>${e.particle ? `<button class="link-btn" data-act="effect-select" data-effect="${e.id}">调整粒子参数</button>` : ''}</div></div>`;
   }).join('');
-
-  const audioCard = `<div class="effect-card ${c.effects.audio ? 'on' : ''}">
-    <div class="effect-ico">🎵</div>
-    <div class="effect-info"><div class="effect-name">音频律动
-      <label class="switch" style="margin-left:auto"><input type="checkbox" data-act="audio-toggle" ${c.effects.audio ? 'checked' : ''}><span></span></label></div>
-      <div class="effect-desc">捕获系统正在播放的声音，在桌面底部显示律动频谱</div>
-      <div class="effect-meta"><span class="mini-tag">系统声音</span><span class="mini-tag">WASAPI 回环</span></div>
-    </div></div>`;
-
-  const editorOpt = opts(CJX.effectSel);
-  const editor = `<div class="card" style="padding:6px 18px">
-    <div class="editor-row">
-      <div class="editor-label">正在编辑<span>选择上方「调整参数」切换特效</span></div>
-      <div class="chip-row">${EFFECTS.map((e) => `<span class="chip ${e.id === CJX.effectSel ? 'on' : ''}" data-act="effect-select" data-effect="${e.id}">${e.name}</span>`).join('')}</div>
-    </div>
-    <div class="editor-row"><div class="editor-label">数量<span>粒子密度</span></div>
-      <input type="range" min="10" max="320" step="5" value="${editorOpt.count}" data-act="effect-opt" data-effect="${CJX.effectSel}" data-key="count">
-      <div class="editor-val">${editorOpt.count}</div></div>
-    <div class="editor-row"><div class="editor-label">速度<span>运动快慢</span></div>
-      <input type="range" min="0.2" max="3" step="0.1" value="${editorOpt.speed}" data-act="effect-opt" data-effect="${CJX.effectSel}" data-key="speed">
-      <div class="editor-val">${editorOpt.speed.toFixed(1)}x</div></div>
-    <div class="editor-row"><div class="editor-label">尺寸<span>粒子大小</span></div>
-      <input type="range" min="0.4" max="3" step="0.1" value="${editorOpt.size}" data-act="effect-opt" data-effect="${CJX.effectSel}" data-key="size">
-      <div class="editor-val">${editorOpt.size.toFixed(1)}x</div></div>
-    <div class="editor-row"><div class="editor-label">颜色<span>粒子主色</span></div>
-      <input type="color" value="${editorOpt.color}" data-act="effect-opt-color" data-effect="${CJX.effectSel}" data-key="color">
-      <div class="editor-val" style="width:80px">${editorOpt.color}</div></div>
-  </div>`;
-
-  const cardSwitch = (key, label, desc, value) => `<div class="setting-card">
-    <div class="sc-ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg></div>
-    <div><div class="sc-title">${label}</div><div class="sc-desc">${desc}</div></div>
-    <label class="switch"><input type="checkbox" data-act="set" data-path="${key}" ${value ? 'checked' : ''}><span></span></label>
-  </div>`;
-
-  const music = c.music;
-  const presets = (c.presets || []).map((p, i) => `<div class="row">
-    <div style="flex:1"><div class="row-title">${esc(p.name)}</div>
-      <div class="row-sub">${(p.active || []).map((id) => (EFFECTS.find((e) => e.id === id) || {}).name || id).join(' · ') || '空组合'}${p.audio ? ' · 音频律动' : ''}</div></div>
-    <div class="row-actions">
-      <button class="btn small" data-act="preset-apply" data-index="${i}">应用</button>
-      <button class="btn small ghost danger" data-act="preset-del" data-index="${i}">删除</button>
-    </div></div>`).join('') || '<div class="empty-state" style="border:0">暂无保存的特效组合</div>';
-
-  const now = new Date();
-  const clockText = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-  const activeChips = (c.effects.active || [])
-    .map((id) => (EFFECTS.find((e) => e.id === id) || {}).name)
-    .filter(Boolean)
-    .map((n) => `<span class="chip">${n}</span>`).join('') +
-    (c.effects.audio ? '<span class="chip">音频律动</span>' : '');
-
-  return `
-  <div class="section">
-    <div class="section-head"><div>
-      <div class="section-title"><span class="dot"></span>桌面预览</div>
-      <div class="section-sub">当前壁纸：${currentWallpaperLabel()} · 已开启 ${(c.effects.active || []).length + (c.effects.audio ? 1 : 0)} 个特效</div>
-    </div>
-    <button class="btn small" data-act="goto" data-page="workshop">去创意工坊</button></div>
-    <div class="preview-box">
-      <div class="preview-grid"></div>
-      <div class="preview-clock">
-        <div class="t">${clockText}</div>
-        <div class="d">CJX desktop · 桌面层实时渲染</div>
-      </div>
-      <div class="preview-tip">所有效果绘制在桌面图标下方</div>
-      <div class="preview-chips">${activeChips || '<span class="chip">暂无特效</span>'}</div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>特效库</div>
-      <div class="section-sub">可以同时开启多个效果，所有特效都在桌面层绘制</div></div></div>
-    <div class="effect-grid">${cards}${audioCard}</div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>特效参数</div>
-      <div class="section-sub">调整后会实时同步到桌面</div></div></div>
-    ${editor}
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>桌面卡片</div>
-      <div class="section-sub">时钟、日历与音乐歌词卡片，显示在桌面层</div></div></div>
-    <div class="appearance-grid">
-      ${cardSwitch('cards.clock', '时钟卡片', '在桌面右上角显示大号时间与日期', c.cards.clock)}
-      ${cardSwitch('cards.clock24', '24 小时制', '关闭后使用 12 小时制显示', c.cards.clock24)}
-      ${cardSwitch('cards.calendar', '日历卡片', '在桌面左上角显示当月日历，高亮今天', c.cards.calendar)}
-      ${cardSwitch('cards.music', '音乐歌词卡片', '在桌面左下角显示本地音乐与 LRC 歌词', c.cards.music)}
-    </div>
-    <div class="settings-block" style="margin-top:12px">
-      <div class="row">
-        <div style="flex:1"><div class="row-title">音乐文件</div>
-          <div class="row-sub">${music.track ? esc(music.title || '已选择音乐') + ' · ' + esc(music.track) : '尚未选择音乐'}</div></div>
-        <div class="row-actions">
-          <button class="btn small" data-act="pick-music">选择音乐</button>
-          <button class="btn small ghost" data-act="pick-lyrics">选择歌词</button>
-          <button class="btn small ghost danger" data-act="clear-music">清除</button>
-        </div>
-      </div>
-      <div class="row"><div style="flex:1"><div class="row-title">歌词文件</div>
-        <div class="row-sub">${music.lyrics ? esc(music.lyrics) : '未导入歌词（支持 .lrc 格式）'}</div></div></div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>我的特效组合</div>
-      <div class="section-sub">保存当前特效、参数与音频律动开关</div></div>
-      <button class="btn small" data-act="save-preset">保存当前组合</button></div>
-    <div class="settings-block">${presets}</div>
-  </div>`;
+  const selected = effectDef(CJX.effectSel) || EFFECTS[0];
+  const saved = CJX.state.config.effects.opts[selected.id] || {};
+  const d = selected.def || [100, 1, 1, '#ffffff'];
+  const o = { count: saved.count ?? d[0], speed: saved.speed ?? d[1], size: saved.size ?? d[2], color: saved.color ?? d[3] };
+  const chips = EFFECTS.filter((e) => e.particle).map((e) => `<button class="chip ${e.id === selected.id ? 'on' : ''}" data-act="effect-select" data-effect="${e.id}">${e.name}</button>`).join('');
+  const editor = `<div class="settings-block"><div class="editor-row"><div class="editor-label">粒子类型</div><div class="chip-row">${chips}</div></div><div class="editor-row"><div class="editor-label">数量</div><input type="range" min="10" max="320" step="5" value="${o.count}" data-act="effect-opt" data-effect="${selected.id}" data-key="count" data-unit=""><div class="editor-val">${o.count}</div></div><div class="editor-row"><div class="editor-label">速度</div><input type="range" min=".2" max="3" step=".1" value="${o.speed}" data-act="effect-opt" data-effect="${selected.id}" data-key="speed" data-unit="x"><div class="editor-val">${o.speed}x</div></div><div class="editor-row"><div class="editor-label">尺寸</div><input type="range" min=".4" max="3" step=".1" value="${o.size}" data-act="effect-opt" data-effect="${selected.id}" data-key="size" data-unit="x"><div class="editor-val">${o.size}x</div></div><div class="editor-row"><div class="editor-label">颜色</div><input type="color" value="${o.color}" data-act="effect-opt" data-effect="${selected.id}" data-key="color"><div class="editor-val">${o.color}</div></div></div>`;
+  const presets = (CJX.state.config.presets || []).map((p, i) => `<div class="row"><div class="row-main"><div class="row-title">${esc(p.name)}</div><div class="row-sub">${(p.active || []).map(effectName).join(' · ') || '空组合'}</div></div><button class="btn small" data-act="preset-apply" data-index="${i}">应用</button><button class="btn small ghost" data-act="preset-del" data-index="${i}">删除</button></div>`).join('') || '<div class="empty-state">暂无保存的组合</div>';
+  return section('互动与氛围效果', '可叠加开启；天气联动开启时，天气类效果由实时气象接管', `<div class="effect-grid">${cards}</div>`) + section('音频与粒子参数', '音频律动使用 WASAPI 捕获系统播放声音，不保存音频数据', switchRow('effects.audio', '系统音频律动', '为节奏光点、音乐极光和星尘圣诞树提供实时频谱', c.audio) + editor) + section('我的组合', '保存当前效果、粒子参数和音频开关', `<div class="settings-block">${presets}</div>`);
 }
 
-/* ---------------- 指针 ---------------- */
-function pageCursor() {
-  const active = CJX.state.config.cursor.scheme;
-  const cards = CURSOR_SCHEMES.map((s) => `
-    <div class="cursor-card ${active === s.id ? 'on' : ''}">
-      <div class="cursor-preview"><canvas width="64" height="64" data-cursor-kind="Arrow" data-scheme="${s.id}"></canvas></div>
-      <div class="cursor-name">${s.name}</div>
-      <div class="cursor-desc">${s.desc}</div>
-      <div style="margin-top:12px"><button class="btn small ${active === s.id ? 'ghost' : 'primary'}" data-act="cursor-scheme" data-scheme="${s.id}">${active === s.id ? '已应用' : '应用方案'}</button></div>
-    </div>`).join('');
-
-  const img = CJX.state.cursorImage;
-  const src = CJX.state.cursorImagePath;
-  return `
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>内置指针方案</div>
-      <div class="section-sub">应用到当前 Windows 用户，随时可以一键恢复系统默认</div></div></div>
-    <div class="cursor-grid">${cards}</div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>从图片生成指针</div>
-      <div class="section-sub">支持 PNG / JPG，点击预览图设置指针热点，再应用</div></div></div>
-    <div class="card" style="padding:18px">
-      <div class="custom-cursor">
-        <div class="custom-preview" id="customPreview">
-          ${img ? `<img src="${img}" alt="custom cursor"><span class="hotspot" id="hotspotDot"></span>` : '<div class="empty">选择一张图片<br>建议使用透明背景的 PNG</div>'}
-        </div>
-        <div style="flex:1">
-          <div class="hint" style="margin-bottom:12px">热点是光标真正“点”到的位置，通常位于箭头的左上角或图片中心。${src ? '<br>已载入：<b>' + esc(src.split('\\').pop()) + '</b>' : ''}</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn primary" data-act="cursor-pick">选择图片</button>
-            <button class="btn" data-act="cursor-apply-custom" ${img ? '' : 'disabled style="opacity:.45"'}>生成并应用</button>
-            <button class="btn ghost" data-act="cursor-restore">恢复默认</button>
-          </div>
-          <div class="hint" style="margin-top:14px">说明：图片方案会替换「正常选择」与「链接选择」两种指针；生成的文件保存在数据目录的 cursors 文件夹中。</div>
-        </div>
-      </div>
-    </div>
-  </div>`;
-}
-
-/* ---------------- Dock ---------------- */
 function pageDock() {
-  const d = CJX.state.config.dock;
-  const previewIcons = d.apps.length ? d.apps.map((a) => `<div class="dp-icon" title="${esc(a.name)}">${a.icon ? `<img src="/icons/${a.icon}">` : esc(a.name.slice(0, 1))}</div>`).join('') : '<div class="dp-icon">＋</div><div class="dp-icon">＋</div><div class="dp-icon">＋</div>';
-  const rows = d.apps.map((a, i) => `<div class="row">
-    <div class="dp-icon" style="width:34px;height:34px;border-radius:9px;font-size:13px">${a.icon ? `<img src="/icons/${a.icon}">` : esc(a.name.slice(0, 1))}</div>
-    <div style="flex:1;min-width:0"><div class="row-title">${esc(a.name)}</div><div class="row-sub">${esc(a.path)}</div></div>
-    <div class="row-actions">
-      <button class="btn small ghost" data-act="dock-move" data-from="${i}" data-to="${i - 1}" ${i === 0 ? 'disabled style="opacity:.35"' : ''}>↑</button>
-      <button class="btn small ghost" data-act="dock-move" data-from="${i}" data-to="${i + 1}" ${i === d.apps.length - 1 ? 'disabled style="opacity:.35"' : ''}>↓</button>
-      <button class="btn small" data-act="dock-launch" data-index="${i}">打开</button>
-      <button class="btn small ghost danger" data-act="dock-remove" data-index="${i}">移除</button>
-    </div></div>`).join('') || '<div class="empty-state" style="border:0">Dock 中还没有应用，点击右上角「添加应用」</div>';
-
-  return `
-  <div class="dock-preview"><div class="dp-bar">${previewIcons}</div></div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>Dock 设置</div>
-      <div class="section-sub">修改后立即应用，窗口会自动贴边</div></div></div>
-    <div class="card" style="padding:4px 18px">
-      <div class="editor-row"><div class="editor-label">显示 Dock</div>
-        <label class="switch"><input type="checkbox" data-act="set" data-path="dock.enabled" ${d.enabled ? 'checked' : ''}><span></span></label>
-        <div style="flex:1"></div>
-        <div style="font-size:11px;color:var(--muted)">关闭后窗口会移除，但应用列表保留</div></div>
-      <div class="editor-row"><div class="editor-label">位置</div>
-        <select data-act="set" data-path="dock.position">
-          <option value="bottom" ${d.position === 'bottom' ? 'selected' : ''}>屏幕底部</option>
-          <option value="top" ${d.position === 'top' ? 'selected' : ''}>屏幕顶部</option>
-          <option value="left" ${d.position === 'left' ? 'selected' : ''}>屏幕左侧</option>
-          <option value="right" ${d.position === 'right' ? 'selected' : ''}>屏幕右侧</option>
-        </select>
-        <div style="flex:1"></div></div>
-      <div class="editor-row"><div class="editor-label">图标大小<span>32 - 64 px</span></div>
-        <input type="range" min="32" max="64" step="2" value="${d.icon_size}" data-act="set" data-path="dock.icon_size" data-number="1">
-        <div class="editor-val">${d.icon_size}px</div></div>
-      <div class="editor-row"><div class="editor-label">放大倍率<span>悬停时</span></div>
-        <input type="range" min="1" max="2" step="0.05" value="${d.magnify}" data-act="set" data-path="dock.magnify" data-number="1" data-decimal="1">
-        <div class="editor-val">${Number(d.magnify).toFixed(2)}x</div></div>
-      <div class="editor-row"><div class="editor-label">背景不透明度</div>
-        <input type="range" min="0.3" max="1" step="0.05" value="${d.opacity}" data-act="set" data-path="dock.opacity" data-number="1" data-decimal="1">
-        <div class="editor-val">${Math.round(d.opacity * 100)}%</div></div>
-      <div class="editor-row"><div class="editor-label">自动隐藏<span>鼠标离开后收起</span></div>
-        <label class="switch"><input type="checkbox" data-act="set" data-path="dock.autohide" ${d.autohide ? 'checked' : ''}><span></span></label>
-        <div style="flex:1"></div></div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>应用列表</div>
-      <div class="section-sub">${d.apps.length} 个应用，支持 .exe / .lnk 快捷方式</div></div>
-      <button class="btn small primary" data-act="dock-add">添加应用</button></div>
-    <div class="settings-block">${rows}</div>
-  </div>`;
+  const d = cfg().dock;
+  const icons = d.apps.map((a) => `<div class="dp-icon" title="${esc(a.name)}">${a.icon ? `<img src="/icons/${a.icon}">` : esc(a.name.slice(0, 1))}</div>`).join('') + (d.recycle_bin ? '<div class="dp-icon recycle">回</div>' : '');
+  const rows = d.apps.map((a, i) => `<div class="row"><div class="dp-icon small-icon">${a.icon ? `<img src="/icons/${a.icon}">` : esc(a.name.slice(0, 1))}</div><div class="row-main"><div class="row-title">${esc(a.name)}</div><div class="row-sub">${esc(a.path)}</div></div><button class="btn small ghost" data-act="dock-move" data-from="${i}" data-to="${i - 1}" ${i === 0 ? 'disabled' : ''}>上移</button><button class="btn small ghost" data-act="dock-move" data-from="${i}" data-to="${i + 1}" ${i === d.apps.length - 1 ? 'disabled' : ''}>下移</button><button class="btn small" data-act="dock-launch" data-index="${i}">打开</button><button class="btn small ghost" data-act="dock-remove" data-index="${i}">移除</button></div>`).join('') || '<div class="empty-state">点击右上角添加 EXE 或快捷方式</div>';
+  const settings = `<div class="settings-block">${switchRow('dock.enabled', '显示 Dock', '关闭后保留应用列表', d.enabled)}${selectRow('dock.position', '屏幕位置', d.position, [['bottom', '底部'], ['top', '顶部'], ['left', '左侧'], ['right', '右侧']])}${selectRow('dock.theme', 'Dock 材质', d.theme, [['glass', '液态玻璃'], ['dark', '深色'], ['light', '白色']])}${rangeRow('dock.icon_size', '图标大小', 32, 64, 2, d.icon_size, 'px')}${rangeRow('dock.magnify', '悬停放大', 1, 2, .05, d.magnify, 'x')}${rangeRow('dock.opacity', '背景不透明度', .3, 1, .05, d.opacity, '%', 100)}${switchRow('dock.autohide', '自动隐藏', '鼠标离开后收起，靠近后展开', d.autohide)}${switchRow('dock.show_labels', '始终显示名称', '在图标旁显示应用名称', d.show_labels)}${switchRow('dock.running_indicator', '运行指示器', '根据 Windows 进程列表标记正在运行的应用', d.running_indicator)}${switchRow('dock.recycle_bin', '显示回收站', '在 Dock 末尾添加系统回收站入口', d.recycle_bin)}</div>`;
+  return `<div class="dock-preview"><div class="dp-bar ${esc(d.theme)}">${icons || '<div class="dp-icon">+</div>'}</div></div>` + section('外观与行为', '修改后立即贴边并更新 Dock 窗口', settings) + section('应用列表', `${d.apps.length} 个应用，可排序、打开或移除`, `<div class="settings-block">${rows}</div>`);
 }
 
-/* ---------------- 外观 ---------------- */
-function pageAppearance() {
-  const a = CJX.state.config.appearance;
-  const card = (path, title, desc, checked, icon, warn) => `<div class="setting-card">
-    <div class="sc-ico"><svg viewBox="0 0 24 24">${icon}</svg></div>
-    <div style="flex:1"><div class="sc-title">${title}${warn ? ' <span class="mini-tag" style="color:#ffbe55">实验性</span>' : ''}</div>
-      <div class="sc-desc">${desc}</div></div>
-    <label class="switch"><input type="checkbox" data-act="set" data-path="${path}" ${checked ? 'checked' : ''}><span></span></label>
-  </div>`;
-  return `
-  <div class="appearance-grid">
-    ${card('appearance.dark', '深色模式', '切换 Windows 应用与系统界面的深色主题', a.dark, '<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/>')}
-    ${card('appearance.transparency', '透明效果', '开启 Windows 亚克力与透明效果', a.transparency, '<circle cx="12" cy="12" r="8"/><path d="M4 12h16"/>')}
-    ${card('appearance.desktop_icons', '显示桌面图标', '显示或隐藏桌面上的图标', a.desktop_icons, '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>')}
-    ${card('appearance.taskbar_autohide', '任务栏自动隐藏', '鼠标离开后自动收起 Windows 任务栏', a.taskbar_autohide, '<rect x="3" y="17" width="18" height="4" rx="1.5"/><path d="M12 3v8M9 8l3 3 3-3"/>')}
-    ${card('appearance.taskbar_transparent', '任务栏透明', '把任务栏切换为透明模糊效果（Windows 11 部分版本可能不生效）', a.taskbar_transparent, '<rect x="3" y="15" width="18" height="6" rx="2"/><path d="M3 9h18"/>', true)}
-  </div>
-  <div class="hint" style="margin-top:14px">这些开关直接作用于当前 Windows 用户；如果修改后没有立即变化，属于系统限制，可在 Windows 设置中确认。</div>`;
+function pageWeather() {
+  const w = CJX.state.weather || {};
+  const c = cfg().weather;
+  const place = [w.city, w.region, w.country].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ') || '尚未定位';
+  const updated = w.updated ? new Date(w.updated * 1000).toLocaleString('zh-CN', { hour12: false }) : '尚未更新';
+  const current = `<div class="weather-hero ${w.is_day ? 'day' : 'night'}"><div><div class="weather-place">${esc(place)}</div><div class="weather-temp">${w.ok ? Math.round(w.temperature) + '°' : '--'}</div><div class="weather-condition">${esc(w.condition || '等待天气数据')}</div>${w.loading ? '<div class="weather-loading">正在更新天气...</div>' : ''}</div><div class="weather-details"><div>体感温度<b>${w.ok ? Math.round(w.apparent) + '°C' : '--'}</b></div><div>相对湿度<b>${w.ok ? w.humidity + '%' : '--'}</b></div><div>风速<b>${w.ok ? w.wind_speed + ' km/h' : '--'}</b></div><div>最低 / 最高<b>${w.ok ? Math.round(w.temp_min) + '° / ' + Math.round(w.temp_max) + '°' : '--'}</b></div></div></div>${w.error ? `<div class="error-box">${esc(w.error)}</div>` : ''}<div class="hint">数据来源：${esc(w.source || 'Open-Meteo')} · 自动定位：ipwho.is（备用 ipapi.co） · 更新时间：${updated}</div>`;
+  const results = CJX.searching ? '<div class="empty-state">正在搜索城市...</div>' : CJX.searchError ? `<div class="error-box">${esc(CJX.searchError)}</div>` : CJX.places.length ? CJX.places.map((p, i) => `<button class="place-row" data-act="weather-city" data-index="${i}"><span>${esc(p.name)}</span><small>${esc([p.admin, p.country].filter(Boolean).join(' · '))} · ${p.latitude.toFixed(2)}, ${p.longitude.toFixed(2)}</small></button>`).join('') : '<div class="empty-state">输入城市名称后搜索，例如“北京”或“Shanghai”</div>';
+  const controls = `<div class="settings-block">${switchRow('weather.enabled', '启用真实天气', '后台定时联网更新，主窗口隐藏后仍然运行', c.enabled)}${switchRow('weather.sync_effects', '天气联动桌面', '自动切换雨雪、雷电、雾、冰雹、沙尘、结霜与晴夜星尘', c.sync_effects)}${switchRow('weather.auto_location', '自动定位', '通过 IP 获取大致城市；关闭后可手动选择城市', c.auto_location)}${selectRow('weather.refresh_minutes', '自动刷新间隔', String(c.refresh_minutes), [['5', '每 5 分钟'], ['15', '每 15 分钟'], ['30', '每 30 分钟'], ['60', '每 60 分钟']])}</div>`;
+  const search = `<div class="search-row"><input class="text-input" id="weatherQuery" type="text" placeholder="输入城市名称" value="${esc(!c.auto_location ? c.city : '')}"><button class="btn primary" data-act="weather-search">搜索城市</button></div><div class="place-list">${results}</div>`;
+  return current + section('实时联动', '开启联动后，天气效果会替代手动天气效果，其他互动效果保持不变', controls) + section('搜索城市', '选择结果后会关闭自动定位并立即更新天气', search) + '<div class="notice">天气功能仅在启用时发送定位与气象请求，不上传壁纸、音乐、便签或其他本地文件。IP 定位属于大致位置，城市搜索可获得更准确结果。</div>';
 }
 
-/* ---------------- 进度 ---------------- */
-function ringCard(title, value, sub, pct, color) {
-  const r = 24;
-  const c = 2 * Math.PI * r;
-  const off = c * (1 - Math.max(0, Math.min(1, pct)));
-  return `<div class="ring">
-    <svg viewBox="0 0 60 60">
-      <circle class="ring-bg" cx="30" cy="30" r="${r}"></circle>
-      <circle class="ring-fg" cx="30" cy="30" r="${r}"
-        stroke="${color || 'var(--accent)'}"
-        stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"></circle>
-    </svg>
-    <div>
-      <div class="ring-title">${title}</div>
-      <div class="ring-val">${value}</div>
-      <div class="ring-sub">${sub}</div>
-    </div>
-  </div>`;
+function pageMods() {
+  const a = cfg().appearance, m = cfg().mods;
+  const appearance = [
+    ['appearance.dark', '深色模式', 'Windows 应用与系统界面深色主题', a.dark], ['appearance.transparency', '透明效果', 'Windows 亚克力与透明效果', a.transparency],
+    ['appearance.desktop_icons', '显示桌面图标', '显示或隐藏桌面图标', a.desktop_icons], ['appearance.taskbar_autohide', '任务栏自动隐藏', '鼠标离开后自动收起任务栏', a.taskbar_autohide],
+    ['appearance.taskbar_transparent', '任务栏透明', '透明模糊任务栏，部分系统版本可能不支持', a.taskbar_transparent],
+  ].map((x) => settingCard(...x)).join('');
+  const mods = [
+    ['mods.file_extensions', '显示文件扩展名', '在资源管理器中显示完整文件名', m.file_extensions], ['mods.hidden_files', '显示隐藏文件', '显示当前用户可见的隐藏项目，不显示受保护系统文件', m.hidden_files],
+    ['mods.classic_menu', 'Windows 11 经典右键菜单', '恢复完整右键菜单；关闭后删除对应注册表项', m.classic_menu], ['mods.taskbar_left', '任务栏靠左对齐', 'Windows 11 任务栏图标左对齐；关闭后居中', m.taskbar_left],
+    ['mods.disable_search', '关闭搜索框联网建议', '写入当前用户搜索建议策略，减少联网内容', m.disable_search], ['mods.disable_widgets', '隐藏任务栏小组件', '关闭任务栏小组件按钮', m.disable_widgets],
+    ['mods.fast_menu', '加快菜单显示', '将菜单等待时间设为 80ms；默认恢复 400ms', m.fast_menu], ['mods.snap_assist', '窗口贴靠与 Snap 辅助', '保留 Windows 窗口贴靠功能，关闭可禁用', m.snap_assist],
+  ].map((x) => settingCard(...x)).join('');
+  return section('系统外观', '直接同步到当前 Windows 用户', `<div class="settings-grid">${appearance}</div>`) + section('系统增强模组', '所有项目均可恢复，不需要管理员权限，不进行进程注入', `<div class="settings-grid">${mods}</div>`) + '<div class="notice">部分资源管理器与任务栏设置需要重启资源管理器或重新登录后生效。右上角“重启资源管理器”会关闭并重新打开 Explorer 窗口，请先保存正在进行的文件操作。</div>';
 }
 
-function pageProgress() {
-  const s = CJX.state.stats || { cpu: 0, ram: 0, gpu: 0, fps: 0, ram_total: 0 };
-  const c = CJX.state.config;
-  const effectsOn = (c.effects.active || []).length + (c.effects.audio ? 1 : 0);
-  const dockCount = (c.dock.apps || []).length;
-  const cardsOn = ['clock', 'clock24', 'calendar', 'music'].filter((k) => c.cards[k]).length;
-  const cursorDone = c.cursor.scheme && c.cursor.scheme !== 'system';
-  const score = Math.round(
-    Math.min(1, effectsOn / 2) * 30 +
-    (c.wallpaper.kind === 'anim' ? 16 : 25) +
-    Math.min(1, dockCount / 5) * 20 +
-    (cursorDone ? 15 : 0) +
-    (cardsOn / 4) * 10
-  );
-
-  const statCard = (id, label, value, unit) => `<div class="stat-card">
-    <div class="stat-top"><span>${label}</span><span class="mini-tag">实时</span></div>
-    <div class="stat-value"><span id="${id}">${value}</span><small>${unit}</small></div>
-    <canvas class="spark" id="${id}Spark" width="300" height="42"></canvas>
-  </div>`;
-
-  return `
-  <div class="ring-row">
-    ${ringCard('美化完成度', score + '%', '综合壁纸、特效、Dock 与指针', score / 100)}
-    ${ringCard('已开启特效', effectsOn + ' / 6', '可在「特效」里继续叠加', effectsOn / 6, '#b06bff')}
-    ${ringCard('Dock 应用', dockCount + ' 个', dockCount ? '已放置常用应用' : '还没有添加应用', Math.min(1, dockCount / 8), '#45c98a')}
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div>
-      <div class="section-title"><span class="dot"></span>资源占用</div>
-      <div class="section-sub">CJX desktop 进程本身的开销，每 1.5 秒刷新一次</div>
-    </div></div>
-    <div class="stat-grid">
-      ${statCard('stCpu', 'CPU 占用', s.cpu.toFixed(1), '%')}
-      ${statCard('stRam', '内存占用', s.ram.toFixed(0), 'MB')}
-      ${statCard('stGpu', 'GPU 占用', s.gpu < 0 ? '--' : s.gpu.toFixed(1), '%')}
-      ${statCard('stFps', '桌面层帧率', String(s.fps || 0), 'FPS')}
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div>
-      <div class="section-title"><span class="dot"></span>当前配置</div>
-      <div class="section-sub">一眼看清现在都在跑什么</div>
-    </div></div>
-    <div class="settings-block">
-      <div class="row"><div style="flex:1"><div class="row-title">壁纸</div>
-        <div class="row-sub">${currentWallpaperLabel()}</div></div>
-        <button class="btn small ghost" data-act="goto" data-page="wallpaper">更换</button></div>
-      <div class="row"><div style="flex:1"><div class="row-title">指针方案</div>
-        <div class="row-sub">${cursorSchemeName()}</div></div>
-        <button class="btn small ghost" data-act="goto" data-page="cursor">更换</button></div>
-      <div class="row"><div style="flex:1"><div class="row-title">桌面卡片</div>
-        <div class="row-sub">已开启 ${cardsOn} 项：${['clock', 'clock24', 'calendar', 'music'].filter((k) => c.cards[k]).map((k) => ({ clock: '时钟', clock24: '24 小时制', calendar: '日历', music: '音乐歌词' })[k]).join('、') || '无'}</div></div>
-        <button class="btn small ghost" data-act="goto" data-page="effects">调整</button></div>
-      <div class="row"><div style="flex:1"><div class="row-title">Dock 栏</div>
-        <div class="row-sub">${c.dock.enabled ? '运行中' : '已关闭'} · ${dockCount} 个应用</div></div>
-        <button class="btn small ghost" data-act="goto" data-page="dock">管理</button></div>
-    </div>
-  </div>
-
-  <div class="perf-note">
-    <div class="note-card"><div class="note-title">硬件加速渲染</div>
-      <div class="note-desc">桌面层与 Dock 均使用 WebView2 的 GPU 合成，动画由显卡绘制，CPU 占用低。</div></div>
-    <div class="note-card"><div class="note-title">按需绘制</div>
-      <div class="note-desc">只有开启的特效才会占用资源；关闭全部特效后，桌面层几乎没有额外开销。</div></div>
-    <div class="note-card"><div class="note-title">数据说明</div>
-      <div class="note-desc">CPU / 内存为 CJX desktop 进程本身占用；GPU 来自系统性能计数器，部分设备可能显示 --。</div></div>
-  </div>`;
+function pageCursor() {
+  const c = cfg().cursor;
+  const cards = CURSORS.map((s) => `<div class="cursor-card ${c.scheme === s.id ? 'on' : ''}"><div class="cursor-preview"><canvas width="64" height="64" data-cursor-kind="Arrow" data-scheme="${s.id}"></canvas></div><div class="cursor-name">${s.name}</div><div class="cursor-desc">${s.desc}</div><button class="btn small ${c.scheme === s.id ? 'ghost' : 'primary'}" data-act="cursor-scheme" data-scheme="${s.id}">${c.scheme === s.id ? '已应用' : '应用完整方案'}</button></div>`).join('');
+  const img = CJX.state.cursorImage;
+  const custom = `<div class="custom-cursor"><div class="custom-preview" id="customPreview">${img ? `<img src="${img}"><span class="hotspot" id="hotspotDot"></span>` : '<div class="empty">选择透明 PNG 图片<br>点击图片设置热点</div>'}</div><div class="custom-copy"><div class="hint">热点是光标实际点击的位置。图片方案会替换“正常选择”和“链接选择”，原始指针设置会保存并可恢复。</div><div class="button-row"><button class="btn primary" data-act="cursor-pick">选择图片</button><button class="btn" data-act="cursor-apply-custom" ${img ? '' : 'disabled'}>生成并应用</button></div></div></div>`;
+  const imported = c.scheme === 'imported' ? `<div class="success-box">当前使用导入指针：${esc(c.imported_file)}</div>` : '';
+  const options = `<div class="settings-block">${rangeRow('cursor.base_size', '指针基准大小', 16, 64, 1, c.base_size, 'px')}${switchRow('cursor.trails', '鼠标轨迹', '使用 Windows 原生短轨迹；互动页另有桌面光绘效果', c.trails)}${switchRow('cursor.shadow', '指针阴影', '开启 Windows 指针阴影', c.shadow)}${switchRow('cursor.precision', '提高指针精确度', 'Windows 原生指针加速选项', c.precision)}</div>`;
+  return section('完整指针方案', '生成并应用 17 类 Windows 指针', `<div class="cursor-grid">${cards}</div>`) + section('导入 Windows 指针', '支持 CUR 静态指针与 ANI 动画指针，应用到正常选择和链接选择', `<button class="btn primary" data-act="cursor-import">选择 CUR / ANI 文件</button>${imported}`) + section('从图片生成', '支持 PNG、JPG、WebP 与 BMP', `<div class="card padded">${custom}</div>`) + section('系统指针选项', '仅影响当前用户，可随时恢复默认指针', options);
 }
 
-function updateStats() {
+function pageMonitor() {
   const s = CJX.state.stats || {};
-  const set = (id, v, suffix) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  set('stCpu', Number(s.cpu || 0).toFixed(1));
-  set('stRam', Number(s.ram || 0).toFixed(0));
-  set('stGpu', s.gpu < 0 ? '--' : Number(s.gpu || 0).toFixed(1));
-  set('stFps', String(s.fps || 0));
-  drawSpark('stCpuSpark', CJX.history.cpu, '#ff3d71', 100);
-  drawSpark('stRamSpark', CJX.history.ram, '#a020f0', Math.max(80, Math.max(...CJX.history.ram, 1) * 1.3));
-  drawSpark('stGpuSpark', CJX.history.gpu.filter((v) => v >= 0), '#40d99a', 100);
-  drawSpark('stFpsSpark', CJX.history.fps, '#ffbe55', 120);
+  const card = (id, label, value, unit) => `<div class="stat-card"><div class="stat-top">${label}<span>实时</span></div><div class="stat-value"><span id="${id}">${value}</span><small>${unit}</small></div><canvas class="spark" id="${id}Spark" width="300" height="42"></canvas></div>`;
+  const c = cfg();
+  const weather = CJX.state.weather || {};
+  const weatherIds = ['rain', 'snow', 'thunder', 'fog', 'frost', 'hail', 'dust', 'cloud', 'star'];
+  const active = (c.effects.active || []).filter((id) => !(c.weather.enabled && c.weather.sync_effects && weatherIds.includes(id)));
+  if (c.weather.enabled && c.weather.sync_effects && weather.ok) active.push(...(weather.effects || []));
+  const activeNames = [...new Set(active)].map(effectName).join(' · ');
+  const current = `<div class="settings-block"><div class="row"><div class="row-main"><div class="row-title">当前壁纸</div><div class="row-sub">${currentWallpaper()}</div></div></div><div class="row"><div class="row-main"><div class="row-title">运行效果</div><div class="row-sub">${activeNames || '无'}${c.effects.audio ? ' · 音频律动' : ''}</div></div></div><div class="row"><div class="row-main"><div class="row-title">真实天气</div><div class="row-sub">${esc(weather.condition || '未更新')}</div></div></div><div class="row"><div class="row-main"><div class="row-title">Dock</div><div class="row-sub">${c.dock.enabled ? '运行中' : '已关闭'} · ${c.dock.apps.length} 个应用</div></div></div></div>`;
+  return `<div class="stat-grid">${card('stCpu', 'CPU 占用', Number(s.cpu || 0).toFixed(1), '%')}${card('stRam', '内存占用', Number(s.ram || 0).toFixed(0), 'MB')}${card('stGpu', 'GPU 占用', s.gpu < 0 ? '--' : Number(s.gpu || 0).toFixed(1), '%')}${card('stFps', '桌面层帧率', String(s.fps || 0), 'FPS')}</div>` + section('当前运行状态', '统计每 1.5 秒刷新一次', current) + '<div class="notice">CPU 与内存统计 CJX desktop 进程自身；GPU 来自系统性能计数器，部分设备可能显示 --。暂停动态壁纸后帧率会下降，这是正常的节能行为。</div>';
 }
 
-function drawSpark(id, data, color, max) {
-  const cv = document.getElementById(id);
-  if (!cv) return;
-  const ctx = cv.getContext('2d');
-  const w = cv.width, h = cv.height;
-  ctx.clearRect(0, 0, w, h);
-  if (!data || data.length < 2) return;
-  const step = w / (data.length - 1);
-  ctx.beginPath();
-  data.forEach((v, i) => {
-    const y = h - Math.min(h, (v / max) * h * 0.9);
-    if (i === 0) ctx.moveTo(0, y); else ctx.lineTo(i * step, y);
-  });
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
-  ctx.closePath();
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, color + '44');
-  grad.addColorStop(1, color + '00');
-  ctx.fillStyle = grad;
-  ctx.fill();
-}
-
-/* ---------------- 设置 ---------------- */
 function pageSettings() {
   const st = CJX.state;
-  return `
-  <div class="settings-block">
-    <div class="row">
-      <div style="flex:1"><div class="row-title">开机自动启动</div>
-        <div class="row-sub">登录 Windows 后自动在后台运行，保持壁纸与 Dock</div></div>
-      <label class="switch"><input type="checkbox" data-act="set" data-path="general.autostart" ${st.config.general.autostart || st.isAutostart ? 'checked' : ''}><span></span></label>
-    </div>
-    <div class="row">
-      <div style="flex:1"><div class="row-title">数据目录</div>
-        <div class="row-sub">${esc(st.dataDir)}</div></div>
-      <div class="row-actions"><button class="btn small" data-act="open-data">打开文件夹</button></div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>主题包</div>
-      <div class="section-sub">把壁纸、特效、指针、Dock 配置打包分享给朋友</div></div></div>
-    <div class="settings-block">
-      <div class="row"><div style="flex:1"><div class="row-title">导出 / 导入</div>
-        <div class="row-sub">主题包格式为 .cjxtheme（JSON），仅包含配置，不包含图片与音乐文件</div></div>
-        <div class="row-actions">
-          <button class="btn small" data-act="theme-export">导出主题包</button>
-          <button class="btn small ghost" data-act="theme-import">导入主题包</button>
-        </div></div>
-      <div class="row"><div style="flex:1"><div class="row-title">恢复默认设置</div>
-        <div class="row-sub">保留开机自启设置，其余配置恢复初始状态</div></div>
-        <div class="row-actions"><button class="btn small ghost danger" data-act="reset">恢复默认</button></div></div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-head"><div><div class="section-title"><span class="dot"></span>关于</div>
-      <div class="section-sub">CJX desktop 是完全免费的本地桌面美化工具</div></div></div>
-    <div class="card about-card">
-      <div class="about-logo">CJX</div>
-      <div style="flex:1">
-        <div class="about-name">CJX desktop <span class="mini-tag">v${st.version}</span> <span class="mini-tag" style="color:#40d99a">免费</span></div>
-        <div class="about-desc">把动态壁纸、桌面特效、指针美化与 Dock 栏整合在一起。所有数据保存在本机，不联网、不收集信息。<br>如果遇到问题，可以在数据目录的 app.log 中查看运行日志。</div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:8px">
-        <button class="btn small" data-act="show-license">用户协议</button>
-        <button class="btn small ghost" data-act="quit">退出应用</button>
-      </div>
-    </div>
-  </div>`;
+  const general = `<div class="settings-block">${switchRow('general.autostart', '开机自动启动', '登录 Windows 后在后台运行，保持壁纸与 Dock', st.config.general.autostart || st.isAutostart)}<div class="row"><div class="row-main"><div class="row-title">数据目录</div><div class="row-sub">${esc(st.dataDir)}</div></div><button class="btn small" data-act="open-data">打开文件夹</button></div></div>`;
+  const themes = `<div class="settings-block"><div class="row"><div class="row-main"><div class="row-title">导出 / 导入主题包</div><div class="row-sub">.cjxtheme 仅包含配置，不包含图片、音乐或其他本地文件</div></div><button class="btn small" data-act="theme-export">导出</button><button class="btn small" data-act="theme-import">导入</button></div><div class="row"><div class="row-main"><div class="row-title">恢复默认设置</div><div class="row-sub">重置壁纸、效果、组件、Dock 与系统模组，保留开机启动选项</div></div><button class="btn small danger" data-act="reset">恢复默认</button></div></div>`;
+  const about = `<div class="about-card"><div class="about-logo">CJX</div><div class="about-copy"><div class="about-name">CJX desktop <span class="mini-tag">v${st.version}</span></div><div class="about-desc">作者：陈俊熹<br>动态壁纸、真实天气、桌面组件、互动效果、Dock、系统模组与指针管理。<br>天气启用时仅联网获取位置和气象数据，其余个人内容保存在本机。</div></div><div class="about-actions"><button class="btn small" data-act="show-license">用户协议</button><button class="btn small ghost" data-act="quit">退出应用</button></div></div>`;
+  return section('常规', '程序配置与数据保存在当前用户目录', general) + section('主题包', '备份或迁移桌面配置', themes) + section('关于', 'CJX desktop 1.2.1', about);
 }
 
-/* ---------------- 指针绘制 ---------------- */
-function drawCursorPreview(canvas, kind, theme) {
-  const ctx = canvas.getContext('2d');
-  const s = canvas.width / 64;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.scale(s, s);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  if (theme.glow) {
-    ctx.shadowColor = theme.accent;
-    ctx.shadowBlur = 6;
+function afterRender() {
+  if (CJX.page === 'cursor') {
+    document.querySelectorAll('canvas[data-cursor-kind]').forEach((cv) => {
+      const scheme = CURSORS.find((s) => s.id === cv.dataset.scheme) || CURSORS[0];
+      drawCursor(cv, cv.dataset.cursorKind, scheme.theme);
+    });
+    paintHotspot();
   }
-  ctx.fillStyle = theme.fill;
-  ctx.strokeStyle = theme.stroke;
-  ctx.lineWidth = 2.4;
-  const path = new Path2D();
+  if (CJX.page === 'monitor') updateStats();
+}
+function updateStats() {
+  const s = CJX.state.stats || {};
+  const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+  set('stCpu', Number(s.cpu || 0).toFixed(1)); set('stRam', Number(s.ram || 0).toFixed(0));
+  set('stGpu', s.gpu < 0 ? '--' : Number(s.gpu || 0).toFixed(1)); set('stFps', String(s.fps || 0));
+  spark('stCpuSpark', CJX.history.cpu, '#60a5fa', 100);
+  spark('stRamSpark', CJX.history.ram, '#a78bfa', Math.max(80, Math.max(...CJX.history.ram, 1) * 1.3));
+  spark('stGpuSpark', CJX.history.gpu.filter((v) => v >= 0), '#34d399', 100);
+  spark('stFpsSpark', CJX.history.fps, '#fbbf24', 120);
+}
+function spark(id, data, color, max) {
+  const cv = document.getElementById(id); if (!cv || data.length < 2) return;
+  const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.beginPath();
+  data.forEach((v, i) => { const x = i * w / (data.length - 1), y = h - Math.min(h, v / max * h * .9); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, color + '44'); g.addColorStop(1, color + '00'); ctx.fillStyle = g; ctx.fill();
+}
 
-  if (kind === 'Arrow' || kind === 'Help' || kind === 'AppStarting') {
-    path.moveTo(8, 4); path.lineTo(8, 46); path.lineTo(18, 36); path.lineTo(25, 52);
-    path.lineTo(32, 49); path.lineTo(25, 33); path.lineTo(42, 32); path.closePath();
-    ctx.fill(path); ctx.stroke(path);
-    if (kind === 'Help') {
-      ctx.beginPath(); ctx.arc(44, 44, 10, 0, Math.PI * 2); ctx.fillStyle = theme.accent; ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('?', 44, 44.5);
-    }
-    if (kind === 'AppStarting') {
-      ctx.beginPath(); ctx.arc(44, 44, 9, 0.4, Math.PI * 1.6); ctx.strokeStyle = theme.accent; ctx.lineWidth = 4; ctx.stroke();
-    }
+function drawCursor(canvas, kind, theme) {
+  const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, 64, 64); ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.fillStyle = theme.fill; ctx.strokeStyle = theme.stroke; ctx.lineWidth = 2.4;
+  if (theme.glow) { ctx.shadowColor = theme.accent; ctx.shadowBlur = 6; }
+  const path = new Path2D();
+  if (['Arrow', 'Help', 'AppStarting'].includes(kind)) {
+    path.moveTo(8, 4); path.lineTo(8, 46); path.lineTo(18, 36); path.lineTo(25, 52); path.lineTo(32, 49); path.lineTo(25, 33); path.lineTo(42, 32); path.closePath(); ctx.fill(path); ctx.stroke(path);
+    if (kind === 'Help') { ctx.beginPath(); ctx.arc(44, 44, 10, 0, Math.PI * 2); ctx.fillStyle = theme.accent; ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 13px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText('?', 44, 49); }
+    if (kind === 'AppStarting') { ctx.beginPath(); ctx.arc(44, 44, 9, .4, Math.PI * 1.6); ctx.strokeStyle = theme.accent; ctx.lineWidth = 4; ctx.stroke(); }
   } else if (kind === 'Wait') {
-    path.moveTo(18, 12); path.lineTo(46, 12); path.lineTo(34, 32); path.lineTo(46, 52); path.lineTo(18, 52); path.lineTo(30, 32); path.closePath();
-    ctx.fill(path); ctx.stroke(path);
+    path.moveTo(18, 12); path.lineTo(46, 12); path.lineTo(34, 32); path.lineTo(46, 52); path.lineTo(18, 52); path.lineTo(30, 32); path.closePath(); ctx.fill(path); ctx.stroke(path);
   } else if (kind === 'Crosshair') {
-    ctx.lineWidth = 3.4;
-    ctx.beginPath(); ctx.moveTo(32, 8); ctx.lineTo(32, 24); ctx.moveTo(32, 40); ctx.lineTo(32, 56);
-    ctx.moveTo(8, 32); ctx.lineTo(24, 32); ctx.moveTo(40, 32); ctx.lineTo(56, 32); ctx.stroke();
-    ctx.beginPath(); ctx.arc(32, 32, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(32, 8); ctx.lineTo(32, 24); ctx.moveTo(32, 40); ctx.lineTo(32, 56); ctx.moveTo(8, 32); ctx.lineTo(24, 32); ctx.moveTo(40, 32); ctx.lineTo(56, 32); ctx.stroke(); ctx.beginPath(); ctx.arc(32, 32, 3, 0, Math.PI * 2); ctx.fill();
   } else if (kind === 'IBeam') {
-    path.moveTo(22, 10); path.lineTo(42, 10); path.lineTo(42, 15); path.lineTo(35, 15);
-    path.lineTo(35, 49); path.lineTo(42, 49); path.lineTo(42, 54); path.lineTo(22, 54);
-    path.lineTo(22, 49); path.lineTo(29, 49); path.lineTo(29, 15); path.lineTo(22, 15); path.closePath();
-    ctx.fill(path); ctx.stroke(path);
+    path.moveTo(22, 10); path.lineTo(42, 10); path.lineTo(42, 15); path.lineTo(35, 15); path.lineTo(35, 49); path.lineTo(42, 49); path.lineTo(42, 54); path.lineTo(22, 54); path.lineTo(22, 49); path.lineTo(29, 49); path.lineTo(29, 15); path.lineTo(22, 15); path.closePath(); ctx.fill(path); ctx.stroke(path);
   } else if (kind === 'NWPen') {
-    path.moveTo(12, 52); path.lineTo(16, 38); path.lineTo(44, 12); path.lineTo(52, 20); path.lineTo(26, 46); ctx.closePath();
-    ctx.fill(path); ctx.stroke(path);
-    ctx.beginPath(); ctx.moveTo(16, 38); ctx.lineTo(26, 46); ctx.stroke();
+    path.moveTo(12, 52); path.lineTo(16, 38); path.lineTo(44, 12); path.lineTo(52, 20); path.lineTo(26, 46); path.closePath(); ctx.fill(path); ctx.stroke(path);
   } else if (kind === 'No') {
-    ctx.beginPath(); ctx.arc(32, 32, 21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(17, 47); ctx.lineTo(47, 17); ctx.strokeStyle = theme.accent; ctx.lineWidth = 5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(32, 32, 21, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(17, 47); ctx.lineTo(47, 17); ctx.strokeStyle = theme.accent; ctx.lineWidth = 5; ctx.stroke();
   } else if (kind === 'UpArrow') {
-    path.moveTo(32, 8); path.lineTo(48, 30); path.lineTo(38, 30); path.lineTo(38, 52); path.lineTo(26, 52);
-    path.lineTo(26, 30); path.lineTo(16, 30); ctx.closePath(); ctx.fill(path); ctx.stroke(path);
-  } else if (kind === 'SizeNS' || kind === 'SizeWE' || kind === 'SizeNWSE' || kind === 'SizeNESW' || kind === 'SizeAll') {
-    const drawArrow = (x1, y1, x2, y2) => {
-      const p = new Path2D();
-      const ang = Math.atan2(y2 - y1, x2 - x1);
-      const head = 9;
-      p.moveTo(x2, y2);
-      p.lineTo(x2 - head * Math.cos(ang - 0.5), y2 - head * Math.sin(ang - 0.5));
-      p.lineTo(x2 - head * Math.cos(ang + 0.5), y2 - head * Math.sin(ang + 0.5));
-      p.closePath();
-      p.moveTo(x1, y1); p.lineTo(x2, y2);
-      return p;
-    };
-    ctx.lineWidth = 4; ctx.strokeStyle = theme.fill; if (theme.glow) { ctx.shadowColor = theme.accent; ctx.shadowBlur = 8; }
-    const seg = (x1, y1, x2, y2) => {
-      const p = drawArrow(x1, y1, x2, y2);
-      ctx.stroke(p);
-      const ang = Math.atan2(y2 - y1, x2 - x1);
-      ctx.fillStyle = theme.fill;
-      ctx.beginPath();
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - 10 * Math.cos(ang - 0.55), y2 - 10 * Math.sin(ang - 0.55));
-      ctx.lineTo(x2 - 10 * Math.cos(ang + 0.55), y2 - 10 * Math.sin(ang + 0.55));
-      ctx.closePath(); ctx.fill();
-    };
-    if (kind === 'SizeNS' || kind === 'SizeAll') { seg(32, 32, 32, 8); seg(32, 32, 32, 56); }
-    if (kind === 'SizeWE' || kind === 'SizeAll') { seg(32, 32, 8, 32); seg(32, 32, 56, 32); }
-    if (kind === 'SizeNWSE' || kind === 'SizeAll') { seg(32, 32, 10, 10); seg(32, 32, 54, 54); }
-    if (kind === 'SizeNESW' || kind === 'SizeAll') { seg(32, 32, 54, 10); seg(32, 32, 10, 54); }
+    path.moveTo(32, 8); path.lineTo(48, 30); path.lineTo(38, 30); path.lineTo(38, 52); path.lineTo(26, 52); path.lineTo(26, 30); path.lineTo(16, 30); path.closePath(); ctx.fill(path); ctx.stroke(path);
+  } else if (kind.startsWith('Size')) {
+    const seg = (x1, y1, x2, y2) => { const ang = Math.atan2(y2 - y1, x2 - x1); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - 10 * Math.cos(ang - .55), y2 - 10 * Math.sin(ang - .55)); ctx.lineTo(x2 - 10 * Math.cos(ang + .55), y2 - 10 * Math.sin(ang + .55)); ctx.closePath(); ctx.fill(); };
+    ctx.lineWidth = 4; ctx.strokeStyle = theme.fill;
+    if (['SizeNS', 'SizeAll'].includes(kind)) { seg(32, 32, 32, 8); seg(32, 32, 32, 56); }
+    if (['SizeWE', 'SizeAll'].includes(kind)) { seg(32, 32, 8, 32); seg(32, 32, 56, 32); }
+    if (['SizeNWSE', 'SizeAll'].includes(kind)) { seg(32, 32, 10, 10); seg(32, 32, 54, 54); }
+    if (['SizeNESW', 'SizeAll'].includes(kind)) { seg(32, 32, 54, 10); seg(32, 32, 10, 54); }
   } else if (kind === 'Hand') {
-    path.moveTo(20, 54); path.lineTo(20, 28);
-    path.bezierCurveTo(20, 23, 27, 23, 27, 28);
-    path.lineTo(27, 20); path.bezierCurveTo(27, 15, 34, 15, 34, 20);
-    path.lineTo(34, 18); path.bezierCurveTo(34, 13, 41, 13, 41, 18);
-    path.lineTo(41, 30);
-    path.bezierCurveTo(41, 26, 48, 26, 48, 32);
-    path.lineTo(48, 40); path.bezierCurveTo(48, 51, 41, 54, 34, 54);
-    path.closePath(); ctx.fill(path); ctx.stroke(path);
+    path.moveTo(20, 54); path.lineTo(20, 28); path.bezierCurveTo(20, 23, 27, 23, 27, 28); path.lineTo(27, 20); path.bezierCurveTo(27, 15, 34, 15, 34, 20); path.lineTo(34, 18); path.bezierCurveTo(34, 13, 41, 13, 41, 18); path.lineTo(41, 30); path.bezierCurveTo(41, 26, 48, 26, 48, 32); path.lineTo(48, 40); path.bezierCurveTo(48, 51, 41, 54, 34, 54); path.closePath(); ctx.fill(path); ctx.stroke(path);
   } else if (kind === 'Pin') {
-    path.moveTo(32, 56); path.lineTo(20, 34); path.bezierCurveTo(12, 20, 24, 8, 32, 8);
-    path.bezierCurveTo(40, 8, 52, 20, 44, 34); path.closePath();
-    ctx.fill(path); ctx.stroke(path);
-    ctx.beginPath(); ctx.arc(32, 24, 6, 0, Math.PI * 2); ctx.strokeStyle = theme.accent; ctx.lineWidth = 3; ctx.stroke();
+    path.moveTo(32, 56); path.lineTo(20, 34); path.bezierCurveTo(12, 20, 24, 8, 32, 8); path.bezierCurveTo(40, 8, 52, 20, 44, 34); path.closePath(); ctx.fill(path); ctx.stroke(path); ctx.beginPath(); ctx.arc(32, 24, 6, 0, Math.PI * 2); ctx.strokeStyle = theme.accent; ctx.lineWidth = 3; ctx.stroke();
   } else if (kind === 'Person') {
-    ctx.beginPath(); ctx.arc(32, 21, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(14, 55); ctx.bezierCurveTo(14, 38, 50, 38, 50, 55); ctx.closePath();
-    ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(32, 21, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(14, 55); ctx.bezierCurveTo(14, 38, 50, 38, 50, 55); ctx.closePath(); ctx.fill(); ctx.stroke();
   }
   ctx.restore();
 }
-
-function paintCustomHotspot() {
-  const dot = document.getElementById('hotspotDot');
-  if (!dot) return;
-  dot.style.left = (CJX.cursorHotspot.x * 100) + '%';
-  dot.style.top = (CJX.cursorHotspot.y * 100) + '%';
-}
-
-function collectSchemeImages(schemeId) {
-  const scheme = CURSOR_SCHEMES.find((s) => s.id === schemeId);
-  if (!scheme) return null;
-  const images = {};
-  const canvas = document.createElement('canvas');
-  canvas.width = 64; canvas.height = 64;
-  CURSOR_KINDS.forEach((kind) => {
-    drawCursorPreview(canvas, kind, scheme.theme);
-    images[kind] = canvas.toDataURL('image/png');
-  });
-  return images;
-}
-
-function collectSchemeData(schemeId) {
-  const images = collectSchemeImages(schemeId);
-  if (!images) return null;
-  const hotspots = {};
-  CURSOR_KINDS.forEach((k) => { hotspots[k] = CURSOR_HOTSPOTS[k] || [0, 0]; });
+function paintHotspot() { const dot = $('#hotspotDot'); if (dot) { dot.style.left = CJX.cursorHotspot.x * 100 + '%'; dot.style.top = CJX.cursorHotspot.y * 100 + '%'; } }
+function cursorData(id) {
+  const scheme = CURSORS.find((s) => s.id === id); if (!scheme) return null;
+  const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 64;
+  const images = {}, hotspots = {};
+  CURSOR_KINDS.forEach((kind) => { drawCursor(canvas, kind, scheme.theme); images[kind] = canvas.toDataURL('image/png'); hotspots[kind] = CURSOR_HOTSPOTS[kind]; });
   return { images, hotspots };
 }
 
-/* ---------------- 事件 ---------------- */
-function findAction(el) {
-  while (el && el !== document.body) {
-    if (el.dataset && el.dataset.act) return el;
-    el = el.parentElement;
-  }
-  return null;
-}
-
+function actionElement(target) { while (target && target !== document.body) { if (target.dataset && target.dataset.act) return target; target = target.parentElement; } return null; }
 document.addEventListener('click', (e) => {
-  const el = findAction(e.target);
-  if (!el) return;
+  const el = actionElement(e.target); if (!el) return;
   const act = el.dataset.act;
-  if (act === 'goto') { CJX.goto(el.dataset.page); return; }
-
+  if (act === 'goto') return CJX.goto(el.dataset.page);
   switch (act) {
-    case 'apply-wall':
-      CJX.send('apply_wallpaper', { kind: el.dataset.kind, value: el.dataset.value });
-      break;
-    case 'sys-wall':
-      CJX.send('set_system_wallpaper', { file: el.dataset.file });
-      break;
-    case 'del-wall':
-      if (confirm('确定删除这张壁纸吗？')) CJX.send('delete_wallpaper', { file: el.dataset.file });
-      break;
-    case 'pick-wall':
-      CJX.send('pick_wallpaper', { kind: el.dataset.kind });
-      break;
-    case 'effect-select':
-      CJX.effectSel = el.dataset.effect;
-      renderPage();
-      break;
-    case 'preset':
-      applyThemePreset(el.dataset.id);
-      break;
-    case 'save-preset':
-      askText('保存特效组合', '给这个组合起个名字', '我的特效组合', (name) => {
-        CJX.send('preset_save', { name });
-      });
-      break;
-    case 'preset-apply':
-      CJX.send('preset_apply', { index: Number(el.dataset.index) });
-      break;
-    case 'shop-apply':
-      applyWorkshop(el.dataset.id);
-      break;
-    case 'preset-del':
-      CJX.send('preset_delete', { index: Number(el.dataset.index) });
-      break;
-    case 'dock-add':
-      CJX.send('dock_add');
-      break;
-    case 'dock-remove':
-      CJX.send('dock_remove', { index: Number(el.dataset.index) });
-      break;
-    case 'dock-move':
-      CJX.send('dock_move', { from: Number(el.dataset.from), to: Number(el.dataset.to) });
-      break;
-    case 'dock-launch':
-      CJX.send('dock_launch', { index: Number(el.dataset.index) });
-      break;
-    case 'cursor-scheme': {
-      const data = collectSchemeData(el.dataset.scheme);
-      if (data) CJX.send('cursor_apply', { scheme: el.dataset.scheme, images: data.images, hotspots: data.hotspots });
-      break;
+    case 'apply-wall': CJX.send('apply_wallpaper', { kind: el.dataset.kind, value: el.dataset.value }); break;
+    case 'pick-wall': CJX.send('pick_wallpaper', { kind: el.dataset.kind }); break;
+    case 'sys-wall': CJX.send('set_system_wallpaper', { file: el.dataset.file }); break;
+    case 'del-wall': if (confirm('确定删除这张导入的壁纸吗？')) CJX.send('delete_wallpaper', { file: el.dataset.file }); break;
+    case 'effect-select': CJX.effectSel = el.dataset.effect; renderPage(); break;
+    case 'save-preset': askText('保存当前效果组合', '输入组合名称', '我的桌面组合', (name) => CJX.send('preset_save', { name })); break;
+    case 'preset-apply': CJX.send('preset_apply', { index: Number(el.dataset.index) }); break;
+    case 'preset-del': CJX.send('preset_delete', { index: Number(el.dataset.index) }); break;
+    case 'pick-music': CJX.send('pick_music'); break;
+    case 'pick-lyrics': CJX.send('pick_lyrics'); break;
+    case 'clear-music': CJX.send('clear_music'); break;
+    case 'open-folder': CJX.send('open_folder'); break;
+    case 'dock-add': CJX.send('dock_add'); break;
+    case 'dock-remove': CJX.send('dock_remove', { index: Number(el.dataset.index) }); break;
+    case 'dock-move': CJX.send('dock_move', { from: Number(el.dataset.from), to: Number(el.dataset.to) }); break;
+    case 'dock-launch': CJX.send('dock_launch', { index: Number(el.dataset.index) }); break;
+    case 'weather-refresh': CJX.send('weather_refresh'); CJX.toast('正在更新天气'); break;
+    case 'weather-search': {
+      const query = ($('#weatherQuery') || {}).value || '';
+      if (!query.trim()) { CJX.toast('请输入城市名称'); break; }
+      CJX.searching = true; CJX.searchError = ''; CJX.places = []; CJX.send('weather_search', { query }); renderPage(); break;
     }
-    case 'cursor-pick':
-      CJX.send('cursor_pick_image');
-      break;
-    case 'cursor-apply-custom':
-      CJX.send('cursor_apply_custom', { x: CJX.cursorHotspot.x, y: CJX.cursorHotspot.y });
-      break;
-    case 'cursor-restore':
-      CJX.send('cursor_restore');
-      break;
-    case 'pick-music':
-      CJX.send('pick_music');
-      break;
-    case 'pick-lyrics':
-      CJX.send('pick_lyrics');
-      break;
-    case 'clear-music':
-      CJX.send('clear_music');
-      break;
-    case 'theme-export':
-      CJX.send('theme_export');
-      break;
-    case 'theme-import':
-      CJX.send('theme_import');
-      break;
-    case 'reset':
-      if (confirm('确定恢复默认设置吗？壁纸与特效配置会被重置。')) CJX.send('reset_defaults');
-      break;
-    case 'quit':
-      if (confirm('退出后桌面效果会一并关闭，确定退出 CJX desktop 吗？')) CJX.send('quit');
-      break;
-    case 'open-data':
-      CJX.send('open_data_dir');
-      break;
-    case 'show-license':
-      showLicense();
-      break;
-    case 'toggle-dock':
-      break;
-    default:
-      break;
+    case 'weather-city': CJX.send('weather_set_city', { place: CJX.places[Number(el.dataset.index)] }); CJX.places = []; break;
+    case 'mods-restore': CJX.send('mods_restore'); break;
+    case 'restart-explorer': if (confirm('将关闭并重新启动 Windows 资源管理器，任务栏会短暂消失。请先保存文件操作。是否继续？')) CJX.send('restart_explorer'); break;
+    case 'cursor-import': CJX.send('cursor_import_file'); break;
+    case 'cursor-scheme': { const data = cursorData(el.dataset.scheme); if (data) CJX.send('cursor_apply', { scheme: el.dataset.scheme, images: data.images, hotspots: data.hotspots }); break; }
+    case 'cursor-pick': CJX.send('cursor_pick_image'); break;
+    case 'cursor-apply-custom': CJX.send('cursor_apply_custom', { x: CJX.cursorHotspot.x, y: CJX.cursorHotspot.y }); break;
+    case 'cursor-restore': CJX.send('cursor_restore'); break;
+    case 'theme-export': CJX.send('theme_export'); break;
+    case 'theme-import': CJX.send('theme_import'); break;
+    case 'open-data': CJX.send('open_data_dir'); break;
+    case 'show-license': showLicense(); break;
+    case 'reset': if (confirm('确定恢复默认设置吗？桌面配置和系统模组将被重置。')) CJX.send('reset_defaults'); break;
+    case 'quit': if (confirm('退出后桌面效果会关闭，确定退出 CJX desktop 吗？')) CJX.send('quit'); break;
   }
 });
-
 document.addEventListener('change', (e) => {
-  const el = e.target;
-  const act = el.dataset.act;
-  if (act === 'set' && el.dataset.path) {
-    let value;
-    if (el.type === 'checkbox') value = el.checked;
-    else if (el.dataset.number) value = parseFloat(el.value);
-    else value = el.value;
+  const el = e.target, act = el.dataset.act;
+  if (act === 'set') {
+    let value = el.type === 'checkbox' ? el.checked : el.dataset.number ? Number(el.value) : el.value;
+    if (el.dataset.path === 'weather.refresh_minutes') value = Number(value);
     CJX.send('set', { path: el.dataset.path, value });
-    return;
-  }
-  if (act === 'effect-toggle') {
-    CJX.send('effect_toggle', { effect: el.dataset.effect });
-    return;
-  }
-  if (act === 'audio-toggle') {
-    CJX.send('set', { path: 'effects.audio', value: el.checked });
-    return;
-  }
-  if (act === 'effects-master') {
-    LJX_master(el.checked);
-    return;
-  }
-  if (act === 'toggle-dock') {
-    CJX.send('set', { path: 'dock.enabled', value: el.checked });
-    return;
-  }
-  if (act === 'effect-opt' || act === 'effect-opt-color') {
-    const key = el.dataset.key;
-    let value = parseFloat(el.value);
-    if (key === 'color') value = el.value;
-    CJX.send('effect_opt', { effect: el.dataset.effect, key, value });
-    return;
+  } else if (act === 'effect-toggle') CJX.send('effect_toggle', { effect: el.dataset.effect });
+  else if (act === 'effect-opt') {
+    const value = el.dataset.key === 'color' ? el.value : Number(el.value);
+    CJX.send('effect_opt', { effect: el.dataset.effect, key: el.dataset.key, value });
   }
 });
-
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.dataset && el.dataset.act === 'effect-opt' && el.type === 'range') {
-    const label = el.parentElement.querySelector('.editor-val');
-    if (label) label.textContent = el.dataset.key === 'count' ? el.value : Number(el.value).toFixed(1) + (el.dataset.key === 'speed' ? 'x' : 'x');
-  }
-  if (el.dataset && el.dataset.act === 'set' && el.type === 'range') {
-    const label = el.parentElement.querySelector('.editor-val');
-    if (label) {
-      const path = el.dataset.path;
-      if (path === 'dock.icon_size') label.textContent = el.value + 'px';
-      else if (path === 'dock.magnify') label.textContent = Number(el.value).toFixed(2) + 'x';
-      else if (path === 'dock.opacity') label.textContent = Math.round(el.value * 100) + '%';
-    }
-  }
+  if (el.type !== 'range') return;
+  const label = el.parentElement.querySelector('.editor-val'); if (!label) return;
+  const multiplier = Number(el.dataset.multiplier || 1), unit = el.dataset.unit || '';
+  label.textContent = Math.round(Number(el.value) * multiplier * 100) / 100 + unit;
 });
-
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'weatherQuery') { e.preventDefault(); const btn = document.querySelector('[data-act="weather-search"]'); if (btn) btn.click(); }
+});
 document.addEventListener('mousedown', (e) => {
-  const preview = e.target.closest('#customPreview');
-  if (preview && CJX.state && CJX.state.cursorImage) {
-    const rect = preview.getBoundingClientRect();
-    CJX.cursorHotspot = {
-      x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
-      y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
-    };
-    paintCustomHotspot();
-  }
+  const preview = e.target.closest('#customPreview'); if (!preview || !CJX.state || !CJX.state.cursorImage) return;
+  const r = preview.getBoundingClientRect();
+  CJX.cursorHotspot = { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+  paintHotspot();
 });
-
-function LJX_master(on) {
-  const active = CJX.state.config.effects.active;
-  if (on && active.length === 0) {
-    CJX.send('batch_set', { items: [
-      { path: 'effects.active', value: ['snow'] },
-    ] });
-  } else if (!on && active.length > 0) {
-    CJX.send('batch_set', { items: [
-      { path: 'effects.active', value: [] },
-      { path: 'effects.audio', value: false },
-    ] });
-  }
-}
-
-function applyThemePreset(id) {
-  const presets = {
-    neon: {
-      items: [
-        { path: 'wallpaper.kind', value: 'anim' }, { path: 'wallpaper.value', value: 'aurora' },
-        { path: 'effects.active', value: ['snow', 'firefly'] }, { path: 'effects.audio', value: true },
-        { path: 'cards.clock', value: true }, { path: 'cards.clock24', value: true }, { path: 'cards.calendar', value: false },
-        { path: 'dock.enabled', value: true }, { path: 'dock.position', value: 'bottom' },
-        { path: 'dock.icon_size', value: 46 }, { path: 'dock.magnify', value: 1.6 }, { path: 'dock.opacity', value: 0.82 },
-        { path: 'dock.autohide', value: false },
-      ],
-      cursor: 'cjx-neon',
-    },
-    aurora: {
-      items: [
-        { path: 'wallpaper.kind', value: 'anim' }, { path: 'wallpaper.value', value: 'flow' },
-        { path: 'effects.active', value: ['star'] }, { path: 'effects.audio', value: false },
-        { path: 'cards.clock', value: true }, { path: 'cards.calendar', value: true },
-        { path: 'dock.enabled', value: true }, { path: 'dock.position', value: 'bottom' },
-        { path: 'dock.icon_size', value: 44 }, { path: 'dock.magnify', value: 1.5 }, { path: 'dock.opacity', value: 0.78 },
-      ],
-      cursor: 'cjx-glass',
-    },
-    minimal: {
-      items: [
-        { path: 'wallpaper.kind', value: 'image' }, { path: 'wallpaper.value', value: 'builtin-dawn.jpg' },
-        { path: 'effects.active', value: [] }, { path: 'effects.audio', value: false },
-        { path: 'cards.clock', value: true }, { path: 'cards.calendar', value: false },
-        { path: 'dock.enabled', value: true }, { path: 'dock.position', value: 'bottom' },
-        { path: 'dock.icon_size', value: 40 }, { path: 'dock.magnify', value: 1.25 }, { path: 'dock.opacity', value: 0.92 },
-      ],
-      cursor: 'cjx-minimal',
-    },
-  };
-  const p = presets[id];
-  if (!p) return;
-  CJX.send('batch_set', { items: p.items });
-  const data = collectSchemeData(p.cursor);
-  if (data) setTimeout(() => CJX.send('cursor_apply', { scheme: p.cursor, images: data.images, hotspots: data.hotspots }), 450);
-  CJX.toast('已应用主题：' + ({ neon: '霓虹夜', aurora: '极光氛围', minimal: '极简桌面' })[id]);
-}
-
-/* ---------------- 弹窗 ---------------- */
-function askText(title, desc, value, cb) {
-  const modal = $('#modal');
+function askText(title, desc, value, callback) {
   $('#modalTitle').textContent = title;
   $('#modalBody').innerHTML = `<p>${desc}</p><input type="text" id="modalInput" value="${esc(value)}">`;
-  modal.classList.remove('hidden');
-  const input = $('#modalInput');
-  input.focus(); input.select();
-  const close = () => {
-    modal.classList.add('hidden');
-    $('#modalOk').onclick = null;
-    $('#modalCancel').onclick = null;
-  };
-  $('#modalOk').onclick = () => { const v = input.value.trim(); close(); if (v) cb(v); };
+  $('#modal').classList.remove('hidden');
+  const input = $('#modalInput'); input.focus(); input.select();
+  const close = () => $('#modal').classList.add('hidden');
+  $('#modalOk').onclick = () => { const v = input.value.trim(); close(); if (v) callback(v); };
   $('#modalCancel').onclick = close;
 }
-
 function showLicense() {
-  const modal = $('#modal');
-  $('#modalTitle').textContent = 'CJX desktop 用户协议';
-  $('#modalBody').innerHTML = `<div style="max-height:340px;overflow:auto;font-size:12px;line-height:1.9;color:#b6aec7">
-    <p><b>1. 免费使用</b><br>CJX desktop 是免费软件，你可以免费下载、安装与使用，包括个人与商业环境。</p>
-    <p style="margin-top:10px"><b>2. 本地运行</b><br>软件所有功能均在本机完成，不上传壁纸、图片、音乐或任何个人数据。</p>
-    <p style="margin-top:10px"><b>3. 系统修改</b><br>指针、深色模式、透明效果、桌面图标与任务栏设置会修改当前 Windows 用户的配置；可随时在软件内或 Windows 设置中恢复。</p>
-    <p style="margin-top:10px"><b>4. 风险提示</b><br>第三方主题、壁纸与指针素材请确保来源合法。因使用非官方素材产生的版权问题由使用者自行承担。</p>
-    <p style="margin-top:10px"><b>5. 免责声明</b><br>软件按“现状”提供。若因系统版本差异导致个别效果无法生效，属于系统限制，我们会持续适配更新。</p>
-  </div>`;
-  $('#modalCancel').style.display = 'none';
-  $('#modalOk').textContent = '我知道了';
-  modal.classList.remove('hidden');
-  $('#modalOk').onclick = () => { modal.classList.add('hidden'); $('#modalCancel').style.display = ''; $('#modalOk').textContent = '确定'; };
+  $('#modalTitle').textContent = 'CJX desktop 用户协议与隐私说明';
+  $('#modalBody').innerHTML = '<div class="license"><p><b>1. 免费使用</b><br>CJX desktop 是免费软件，作者：陈俊熹。</p><p><b>2. 天气联网</b><br>启用真实天气时，程序会向 ipwho.is 请求大致位置（失败时备用 ipapi.co），并向 Open-Meteo 请求城市搜索、气象与沙尘数据。关闭真实天气后不会发起这些请求。壁纸、音乐、便签和待办内容不会上传。</p><p><b>3. 系统修改</b><br>系统模组、外观与指针功能会修改当前 Windows 用户设置，可使用恢复功能或在 Windows 设置中还原。本程序不注入或修改第三方进程。</p><p><b>4. 本地数据</b><br>配置和导入文件保存在 %LOCALAPPDATA%\\CJX desktop。音频律动只用于实时频谱计算，不保存或传输音频。</p><p><b>5. 素材责任</b><br>请确保自行导入的壁纸、音乐与指针素材来源合法。软件按“现状”提供，个别功能可能受 Windows 版本限制。</p></div>';
+  $('#modalCancel').style.display = 'none'; $('#modalOk').textContent = '我知道了'; $('#modal').classList.remove('hidden');
+  $('#modalOk').onclick = () => { $('#modal').classList.add('hidden'); $('#modalCancel').style.display = ''; $('#modalOk').textContent = '确定'; };
 }
-
-/* ---------------- 启动 ---------------- */
-window.addEventListener('DOMContentLoaded', () => {
-  renderNav();
-  CJX.send('ready');
-});
-
+window.addEventListener('DOMContentLoaded', () => { renderNav(); CJX.send('ready'); });
 window.CJX = CJX;
