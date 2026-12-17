@@ -76,33 +76,4 @@ Filename: "{cmd}"; Parameters: "/C taskkill /IM {#MyAppExeName} /F"; Flags: runh
 Type: filesandordirs; Name: "{app}\resources"
 
 [Code]
-function WebView2Installed(): Boolean;
-var
-  pv: String;
-begin
-  Result :=
-    RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', pv) or
-    RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', pv) or
-    RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', pv);
-end;
-
-function InitializeSetup(): Boolean;
-begin
-  Result := True;
-  if not WebView2Installed() then
-  begin
-    if MsgBox('未检测到 Microsoft Edge WebView2 运行时。' + #13#10 +
-              'CJX desktop 的界面依赖该运行库（Windows 11 与新版 Windows 10 通常已内置）。' + #13#10#13#10 +
-              '是否继续安装？安装后如界面空白，请到微软官网下载 “WebView2 Runtime” 安装后重试。',
-              mbConfirmation, MB_YESNO) = IDNO then
-      Result := False;
-  end;
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-  begin
-    // 安装完成后确保旧配置中的自启状态与新安装路径一致由程序自身管理
-  end;
-end;
+// 单文件 exe 直接运行，安装过程无需额外运行库检测

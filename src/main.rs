@@ -160,7 +160,7 @@ impl App {
         builder
             .with_web_context(&mut self.web_ctx)
             .build()
-            .map_err(|e| format!("WebView 初始化失败: {}\n请确认已安装 Microsoft Edge WebView2 运行时。", e))
+            .map_err(|e| format!("界面初始化失败: {}\n请重启程序，或更新 Windows 系统组件后重试。", e))
     }
 
     fn create_main(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Result<(), String> {

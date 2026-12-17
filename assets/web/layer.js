@@ -193,11 +193,36 @@ function audioLevel() { return S.audio.reduce((a, b) => a + b, 0) / Math.max(1, 
 function initTree() {
   for (let i = 0; i < 430; i++) { const y = Math.random(), r = (1 - y) * 155 * Math.sqrt(Math.random()), a = Math.random() * 6.283; S.tree.points.push({ y, r, a, size: .7 + Math.random() * 1.7, phase: Math.random() * 6.28 }); }
 }
+let treeSprites = null;
+function makeTreeSprite(hex) {
+  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d');
+  const grad = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+  grad.addColorStop(.3, `rgba(${r},${g},${b},.55)`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = grad; x.fillRect(0, 0, 32, 32);
+  return c;
+}
+function treeSpritesFor() {
+  if (!treeSprites) treeSprites = { gold: makeTreeSprite('#ffe6a1'), cyan: makeTreeSprite('#9ee8ff'), purple: makeTreeSprite('#d2b0ff') };
+  return treeSprites;
+}
 function drawTree(now, dt) {
   const t = S.tree; t.spread += ((t.exploded ? 2.3 : 1) - t.spread) * Math.min(1, dt * 3);
-  const height = 275, level = audioLevel();
+  const height = 275, level = audioLevel(), sprites = treeSpritesFor();
   fxc.save(); fxc.fillStyle = 'rgba(69,45,28,.75)'; fxc.fillRect(t.x - 5, t.y - 12, 10, 28);
-  for (const p of t.points) { const a = p.a + now * .42, r = p.r * t.spread, x = t.x + Math.cos(a) * r, y = t.y - p.y * height + Math.sin(a) * r * .16; const glow = .45 + Math.abs(Math.sin(now * 2 + p.phase)) * .55 + level * .5; fxc.globalAlpha = Math.min(1, glow); fxc.fillStyle = p.y > .88 ? '#ffe6a1' : (p.phase > 3.14 ? '#9ee8ff' : '#d2b0ff'); fxc.shadowColor = fxc.fillStyle; fxc.shadowBlur = 7; fxc.beginPath(); fxc.arc(x, y, p.size * (1 + level), 0, 6.283); fxc.fill(); }
+  for (const p of t.points) {
+    const a = p.a + now * .42, r = p.r * t.spread, x = t.x + Math.cos(a) * r, y = t.y - p.y * height + Math.sin(a) * r * .16;
+    const glow = Math.min(1, .45 + Math.abs(Math.sin(now * 2 + p.phase)) * .55 + level * .5);
+    const size = p.size * (1 + level), spr = p.y > .88 ? sprites.gold : (p.phase > 3.14 ? sprites.cyan : sprites.purple);
+    fxc.globalAlpha = glow * .85;
+    fxc.drawImage(spr, x - size * 6, y - size * 6, size * 12, size * 12);
+    fxc.globalAlpha = glow;
+    fxc.fillStyle = p.y > .88 ? '#ffe6a1' : (p.phase > 3.14 ? '#9ee8ff' : '#d2b0ff');
+    fxc.beginPath(); fxc.arc(x, y, size, 0, 6.283); fxc.fill();
+  }
   fxc.restore();
 }
 function pianoRect() { return { x: W / 2 - 280, y: H - 130, w: 560, h: 100 }; }
