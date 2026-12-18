@@ -1,4 +1,4 @@
-const D = { state: null, cfg: null, menuIndex: -1, frames: [] };
+const D = { state: null, cfg: null, menuIndex: -1, frames: [], appKey: '', jsKey: '' };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function send(action, extra) { try { window.ipc.postMessage(JSON.stringify(Object.assign({ action }, extra || {}))); } catch (_) {} }
@@ -8,15 +8,25 @@ CJX.onState = (state) => { D.state = state; D.cfg = state.config.dock; render();
 CJX.onStats = () => {};
 CJX.onDockRunning = (running) => {
   if (!D.state) return;
-  const key = JSON.stringify(running || []);
+  const next = running || [];
+  const key = JSON.stringify(next);
   if (key === JSON.stringify(D.state.dockRunning || [])) return;
-  D.state.dockRunning = running || [];
-  render();
+  D.state.dockRunning = next;
+  // 仅更新运行指示点，绝不重建 Dock DOM，避免点击应用后 Dock 闪烁/重开
+  updateRunning();
 };
 CJX.onAudio = () => {};
 CJX.onPause = () => {};
 CJX.onWeatherSearch = () => {};
 
+function updateRunning() {
+  const d = D.cfg; if (!d) return;
+  const running = (D.state && D.state.dockRunning) || [];
+  $('#bar').querySelectorAll('.item[data-index]').forEach((el) => {
+    const i = Number(el.dataset.index);
+    el.classList.toggle('running', !!(d.running_indicator && running[i]));
+  });
+}
 function render() {
   const d = D.cfg;
   document.body.dataset.pos = d.position || 'bottom';
@@ -30,15 +40,26 @@ function render() {
   bar.style.setProperty('--icon', (d.icon_size || 46) + 'px');
   bar.style.setProperty('--opacity', Number(d.opacity ?? .82));
   bar.style.gap = Math.max(0, d.spacing ?? 9) + 'px';
-  const running = D.state.dockRunning || [];
-  let html = (d.apps || []).map((a, i) => `
-    <div class="item ${d.running_indicator && running[i] ? 'running' : ''}" data-index="${i}" data-name="${esc(a.name)}">
+  // 只有应用列表结构变化时才重建节点；普通设置/运行状态变化全部原地更新，保持动画与自定义 JS 状态
+  const apps = d.apps || [];
+  const key = JSON.stringify([apps.map((a) => [a.name, a.icon]), !!d.recycle_bin, apps.length === 0]);
+  if (key !== D.appKey) {
+    D.appKey = key;
+    let html = apps.map((a, i) => `
+    <div class="item" data-index="${i}" data-name="${esc(a.name)}">
       <div class="icon-box">${a.icon ? `<img src="/icons/${a.icon}" alt="">` : esc((a.name || '?').slice(0, 1))}</div>
       <span class="item-label">${esc(a.name)}</span>
     </div>`).join('');
-  if (d.recycle_bin) html += `<div class="item recycle" data-special="recycle" data-name="回收站"><div class="icon-box">回</div><span class="item-label">回收站</span></div>`;
-  bar.innerHTML = html || '<div class="item empty" data-name="添加应用"><div class="icon-box">+</div></div>';
-  applyCustomJs();
+    if (d.recycle_bin) html += `<div class="item recycle" data-special="recycle" data-name="回收站"><div class="icon-box">回</div><span class="item-label">回收站</span></div>`;
+    bar.innerHTML = html || '<div class="item empty" data-name="添加应用"><div class="icon-box">+</div></div>';
+    D.jsKey = null;
+  }
+  updateRunning();
+  const jsKey = ((d.custom_js) || '').trim();
+  if (jsKey !== D.jsKey) {
+    D.jsKey = jsKey;
+    applyCustomJs();
+  }
 }
 function applyCustomJs() {
   D.frames = [];
@@ -55,16 +76,22 @@ function applyCustomJs() {
   };
   try { new Function('api', 'bar', 'deco', '"use strict";\n' + code)(api, bar, deco); }
   catch (err) { console.warn('Dock 自定义 JS 执行失败', err); }
+  if (D.frames.length) startTick();
 }
-let lastTick = performance.now();
+let lastTick = performance.now(), rafId = 0;
+function startTick() {
+  if (rafId) return;
+  lastTick = performance.now();
+  rafId = requestAnimationFrame(tick);
+}
 function tick(now) {
+  rafId = 0;
   const dt = Math.min(.05, (now - lastTick) / 1000); lastTick = now;
   if (D.cfg && D.frames.length) {
     for (const fn of D.frames) { try { fn(now / 1000, dt, D.cfg); } catch (err) { console.warn('Dock 自定义动画失败', err); } }
+    rafId = requestAnimationFrame(tick);
   }
-  requestAnimationFrame(tick);
 }
-requestAnimationFrame(tick);
 function showTip(el) {
   if (!el || !el.dataset.name || document.body.classList.contains('show-labels')) return;
   const tip = $('#tip'), r = el.getBoundingClientRect(), pos = document.body.dataset.pos;

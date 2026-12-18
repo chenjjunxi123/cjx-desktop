@@ -1,5 +1,6 @@
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #070a10; }
-body { font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; color: #f5f8fc; user-select: none; --card-scale: 1; --drift-a: 22s; --drift-b: 28s; --star-speed: 90s; --flow-speed: 24s; }
+body { font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; color: #f5f8fc; user-select: none; -webkit-user-select: none; --card-scale: 1; --drift-a: 22s; --drift-b: 28s; --star-speed: 90s; --flow-speed: 24s; }
+img { -webkit-user-drag: none; }
 #wallpaper { position: fixed; inset: 0; overflow: hidden; background: #070a10; filter: brightness(1) contrast(1) saturate(1) hue-rotate(0deg); }
 #wallpaper .wp-img { position: absolute; inset: 0; background-size: cover; background-position: center; background-repeat: no-repeat; opacity: 0; transition: opacity .55s; }
 #wallpaper .wp-img.show { opacity: 1; }
@@ -8,21 +9,21 @@ body { font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; col
 #sceneLayers { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
 .scene-layer { position: absolute; transform-origin: center; background-size: cover; background-position: center; background-repeat: no-repeat; overflow: hidden; }
 .scene-layer video { position: static; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 1; }
-#wallpaper::before, #wallpaper::after { content: ""; position: absolute; inset: -20%; opacity: 0; transition: opacity .7s; filter: blur(70px); pointer-events: none; }
+#wallpaper::before, #wallpaper::after { content: ""; position: absolute; inset: -20%; opacity: 0; transition: opacity .7s; pointer-events: none; will-change: transform; }
 body[data-wall="aurora"] #wallpaper { background: #04060f; }
-body[data-wall="aurora"] #wallpaper::before { opacity: 1; background: radial-gradient(45% 38% at 22% 20%,rgba(0,224,168,.55),transparent 70%),radial-gradient(50% 42% at 78% 18%,rgba(76,110,255,.55),transparent 72%),radial-gradient(48% 40% at 52% 88%,rgba(160,48,255,.45),transparent 70%),radial-gradient(40% 34% at 88% 82%,rgba(0,200,255,.3),transparent 70%); animation: driftA var(--drift-a) ease-in-out infinite alternate; }
-body[data-wall="aurora"] #wallpaper::after { opacity: .55; background: radial-gradient(40% 32% at 40% 55%,rgba(255,61,113,.18),transparent 70%); animation: driftB var(--drift-b) ease-in-out infinite alternate; }
+body[data-wall="aurora"] #wallpaper::before { opacity: 1; background: radial-gradient(45% 38% at 22% 20%,rgba(0,224,168,.55),transparent 70%),radial-gradient(50% 42% at 78% 18%,rgba(76,110,255,.55),transparent 72%),radial-gradient(48% 40% at 52% 88%,rgba(160,48,255,.45),transparent 70%),radial-gradient(40% 34% at 88% 82%,rgba(0,200,255,.3),transparent 70%); transform: translate3d(var(--aur-x,-2%),var(--aur-y,-1%),0) scale(var(--aur-s,1)); }
+body[data-wall="aurora"] #wallpaper::after { opacity: .55; background: radial-gradient(40% 32% at 40% 55%,rgba(255,61,113,.18),transparent 70%); transform: translate3d(var(--aur2-x,2%),var(--aur2-y,2%),0) scale(var(--aur2-s,1.04)); }
 @keyframes driftA { from { transform: translate3d(-2%,-1%,0) scale(1); } to { transform: translate3d(3%,2%,0) scale(1.08); } }
 @keyframes driftB { from { transform: translate3d(2%,2%,0) scale(1.04); } to { transform: translate3d(-3%,-2%,0) scale(1); } }
 body[data-wall="starfield"] #wallpaper { background: radial-gradient(120% 100% at 70% 0%,#131a3a,#06070f 55%,#020208); }
-body[data-wall="starfield"] #wallpaper::before { opacity: 1; filter: none; background-image: radial-gradient(1.2px 1.2px at 20% 30%,#ffffffdd,transparent),radial-gradient(1px 1px at 65% 12%,#ffffffaa,transparent),radial-gradient(1.6px 1.6px at 42% 62%,#c8dcffdd,transparent),radial-gradient(1px 1px at 82% 44%,#ffffff99,transparent),radial-gradient(1.3px 1.3px at 12% 78%,#fff0c8aa,transparent); background-size: 520px 520px,430px 430px,600px 600px,380px 380px,700px 700px; animation: starScroll var(--star-speed) linear infinite; }
-body[data-wall="starfield"] #wallpaper::after { opacity: .8; filter: blur(40px); background: radial-gradient(35% 30% at 78% 12%,#505ac848,transparent 70%),radial-gradient(40% 30% at 18% 82%,#783cb438,transparent 70%); }
+body[data-wall="starfield"] #wallpaper::before { opacity: 1; filter: none; background-image: radial-gradient(1.2px 1.2px at 20% 30%,#ffffffdd,transparent),radial-gradient(1px 1px at 65% 12%,#ffffffaa,transparent),radial-gradient(1.6px 1.6px at 42% 62%,#c8dcffdd,transparent),radial-gradient(1px 1px at 82% 44%,#ffffff99,transparent),radial-gradient(1.3px 1.3px at 12% 78%,#fff0c8aa,transparent); background-size: 520px 520px,430px 430px,600px 600px,380px 380px,700px 700px; background-position: var(--star-pos,0 0); }
+body[data-wall="starfield"] #wallpaper::after { opacity: .8; background: radial-gradient(35% 30% at 78% 12%,#505ac848,transparent 70%),radial-gradient(40% 30% at 18% 82%,#783cb438,transparent 70%); }
 @keyframes starScroll { to { background-position: 0 520px,0 430px,0 600px,0 380px,0 700px; } }
-body[data-wall="flow"] #wallpaper { background: linear-gradient(120deg,#0f0c29,#302b63,#24243e,#1d0b2a); background-size: 320% 320%; animation: flowBg var(--flow-speed) ease infinite; }
+body[data-wall="flow"] #wallpaper { background: linear-gradient(120deg,#0f0c29,#302b63,#24243e,#1d0b2a); background-size: 320% 320%; background-position: var(--flow-pos,0% 50%); }
 body[data-wall="flow"] #wallpaper::before { opacity: .5; background: radial-gradient(40% 40% at 20% 25%,#ff3d7138,transparent 70%),radial-gradient(38% 38% at 80% 70%,#40d99a2e,transparent 70%); }
 @keyframes flowBg { 0%,100% { background-position: 0 50%; } 50% { background-position: 100% 50%; } }
 body[data-wall="sakura"] #wallpaper { background: radial-gradient(120% 100% at 80% 0%,#4a1b35,#1a0e22 55%,#0c0713); }
-body[data-wall="sakura"] #wallpaper::before { opacity: 1; background: radial-gradient(40% 36% at 24% 18%,#ff78aa48,transparent 70%),radial-gradient(36% 32% at 76% 28%,#a020f04d,transparent 72%),radial-gradient(44% 40% at 50% 92%,#ff3d7129,transparent 70%); animation: driftA var(--drift-b) ease-in-out infinite alternate; }
+body[data-wall="sakura"] #wallpaper::before { opacity: 1; background: radial-gradient(40% 36% at 24% 18%,#ff78aa48,transparent 70%),radial-gradient(36% 32% at 76% 28%,#a020f04d,transparent 72%),radial-gradient(44% 40% at 50% 92%,#ff3d7129,transparent 70%); transform: translate3d(var(--aur-x,-2%),var(--aur-y,-1%),0) scale(var(--aur-s,1)); }
 #reflection { display: none; position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; height: 29%; background-size: cover; background-position: center bottom; transform: scaleY(-1); filter: blur(2px) saturate(.8); opacity: .24; mask-image: linear-gradient(to top,#000,transparent); -webkit-mask-image: linear-gradient(to top,#000,transparent); }
 body.reflection #reflection { display: block; }
 #dayTint { position: fixed; inset: 0; z-index: 1; pointer-events: none; transition: background 2s; }
@@ -33,7 +34,7 @@ body.daynight-day #dayTint { background: rgba(255,195,120,.035); }
 #mist { z-index: 3; }
 .hidden { display: none !important; }
 .widget { position: fixed; z-index: 5; scale: var(--card-scale); transform-origin: top left; }
-.card { background: linear-gradient(145deg,rgba(27,35,47,.58),rgba(14,20,29,.40)); border: 1px solid rgba(255,255,255,.15); border-radius: 20px; backdrop-filter: blur(24px) saturate(1.25); box-shadow: 0 22px 55px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.12); }
+.card { background: linear-gradient(145deg,rgba(27,35,47,.76),rgba(14,20,29,.62)); border: 1px solid rgba(255,255,255,.15); border-radius: 20px; box-shadow: 0 22px 55px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.12); }
 body[data-material="dark"] .card { background: rgba(20,24,31,.92); backdrop-filter: none; border-color: #303845; }
 body[data-material="light"] .card { color: #1b2939; background: rgba(245,249,253,.82); border-color: rgba(255,255,255,.75); }
 .widget-caption { color: rgba(255,255,255,.60); font-size: 11px; margin-bottom: 9px; }
@@ -88,7 +89,7 @@ body[data-material="light"] .cal-holiday { color: #64778d; }
 .mu-bar { height: 3px; margin-top: 9px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
 .mu-progress { height: 100%; width: 0; background: #70a5ff; }
 .mu-btn { width: 42px; height: 30px; border-radius: 15px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.09); color: inherit; font-size: 10px; }
-.island { left: 50%; top: 12px; translate: -50% 0; min-width: 190px; height: 34px; padding: 0 15px; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,.13); border-radius: 20px; background: rgba(7,10,15,.84); backdrop-filter: blur(20px); box-shadow: 0 8px 24px rgba(0,0,0,.25); transition: min-width .2s,height .2s; }
+.island { left: 50%; top: 12px; translate: -50% 0; min-width: 190px; height: 34px; padding: 0 15px; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,.13); border-radius: 20px; background: rgba(7,10,15,.9); box-shadow: 0 8px 24px rgba(0,0,0,.25); transition: min-width .2s,height .2s; }
 .island:hover { min-width: 340px; height: 42px; }
 .island-dot { width: 6px; height: 6px; border-radius: 50%; background: #70a5ff; box-shadow: 0 0 9px #70a5ff; }
 .island-title { font-size: 11px; font-weight: 600; }
@@ -98,7 +99,7 @@ body[data-material="light"] .cal-holiday { color: #64778d; }
 #audio.show { opacity: 1; }
 .desk-notice { position: fixed; z-index: 10; left: 50%; bottom: 150px; translate: -50% 10px; padding: 9px 15px; border-radius: 10px; background: rgba(12,18,27,.86); border: 1px solid rgba(255,255,255,.14); color: #fff; font-size: 12px; opacity: 0; transition: .2s; pointer-events: none; }
 .desk-notice.show { opacity: 1; translate: -50% 0; }
-.ctx { position: fixed; z-index: 20; min-width: 195px; padding: 6px; border-radius: 13px; background: rgba(17,23,32,.97); border: 1px solid rgba(255,255,255,.15); box-shadow: 0 20px 50px rgba(0,0,0,.5); backdrop-filter: blur(20px); }
+.ctx { position: fixed; z-index: 20; min-width: 195px; padding: 6px; border-radius: 13px; background: rgba(17,23,32,.98); border: 1px solid rgba(255,255,255,.15); box-shadow: 0 20px 50px rgba(0,0,0,.5); }
 .ctx-item { padding: 8px 12px; border-radius: 8px; font-size: 12px; color: #e2eaf3; cursor: pointer; }
 .ctx-item:hover { background: rgba(112,165,255,.17); }
 .ctx-item.danger:hover { background: rgba(251,125,147,.17); }

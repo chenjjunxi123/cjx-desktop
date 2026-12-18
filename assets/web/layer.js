@@ -20,12 +20,22 @@ const DEFAULTS = {
 };
 function send(action, extra) { try { window.ipc.postMessage(JSON.stringify(Object.assign({ action }, extra || {}))); } catch (_) {} }
 function has(id) { return S.active.includes(id); }
+let canvasScale = 1;
+function applyCanvasSize() {
+  const s = canvasScale;
+  [fx, mist].forEach((cv) => { cv.width = Math.round(W * s); cv.height = Math.round(H * s); cv.style.width = W + 'px'; cv.style.height = H + 'px'; cv.getContext('2d').setTransform(s, 0, 0, s, 0, 0); });
+  audioCanvas.width = Math.max(1, Math.round(audioCanvas.clientWidth)); audioCanvas.height = Math.max(1, Math.round(audioCanvas.clientHeight)); actx.setTransform(1, 0, 0, 1, 0, 0);
+  S.mistReady = false;
+}
+function setCanvasScale(s) {
+  if (canvasScale === s) return;
+  canvasScale = s;
+  applyCanvasSize();
+}
 function resize() {
   W = innerWidth; H = innerHeight;
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  [fx, mist].forEach((cv) => { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px'; cv.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0); });
-  audioCanvas.width = audioCanvas.clientWidth * dpr; audioCanvas.height = audioCanvas.clientHeight * dpr; actx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  S.mistReady = false;
+  // 氛围粒子/云霜使用 0.6x 画布再拉伸铺满，交互动画才使用 1x，显著降低全屏填充与合成开销
+  applyCanvasSize();
   if (!S.tree.x) { S.tree.x = W * .72; S.tree.y = H * .72; }
   S.tree.x = Math.min(W - 100, S.tree.x); S.tree.y = Math.min(H - 60, S.tree.y);
   makeFrost();
@@ -37,6 +47,7 @@ window.CJX = window.CJX || {};
 CJX.onState = (state) => {
   S.state = state; S.cfg = state.config;
   applyWallpaper(); applyScene(); applyEffects(); applyWidgets(); applyAudio(); updateWeather(); updateIsland();
+  if (typeof wakeLoop === 'function') wakeLoop();
 };
 CJX.onAudio = (bands) => { S.audio = bands; };
 CJX.onStats = (stats) => {
@@ -48,6 +59,7 @@ CJX.onPause = (paused) => {
   const video = $('#wallpaper video');
   if (video) { if (paused) video.pause(); else video.play().catch(() => {}); }
   last = performance.now();
+  if (typeof wakeLoop === 'function') wakeLoop();
 };
 CJX.onWeatherSearch = () => {};
 CJX.onDockRunning = () => {};
@@ -56,7 +68,10 @@ CJX.toast = () => {};
 function applyWallpaper() {
   const w = S.cfg.wallpaper, root = $('#wallpaper'), img = root.querySelector('.wp-img');
   const gamma = Math.pow(Math.max(.1, w.gamma / 100), .45);
-  root.style.filter = `brightness(${w.brightness / 100 * gamma}) contrast(${w.contrast / 100}) saturate(${w.saturation / 100}) hue-rotate(${w.hue}deg)`;
+  const bri = w.brightness / 100 * gamma;
+  // 默认参数下不启用全屏滤镜，避免桌面层每帧重新滤镜合成
+  const customFilter = Math.abs(bri - 1) > .005 || w.contrast !== 100 || w.saturation !== 100 || w.hue !== 0;
+  root.style.filter = customFilter ? `brightness(${bri}) contrast(${w.contrast / 100}) saturate(${w.saturation / 100}) hue-rotate(${w.hue}deg)` : 'none';
   document.body.style.setProperty('--drift-a', 22 / w.speed + 's'); document.body.style.setProperty('--drift-b', 28 / w.speed + 's');
   document.body.style.setProperty('--star-speed', 90 / w.speed + 's'); document.body.style.setProperty('--flow-speed', 24 / w.speed + 's');
   document.body.dataset.wall = w.kind === 'anim' ? w.value : '';
@@ -221,29 +236,68 @@ function updateParticles(dt) {
   }
 }
 function drawParticles() {
+  if (!S.particles.length) return;
   const level = S.audio.reduce((a, b) => a + b, 0) / Math.max(1, S.audio.length);
+  // 按 种类+颜色 合并为单条路径批量绘制，去掉逐粒子 save/restore 与昂贵的 shadowBlur
+  const groups = new Map();
   for (const p of S.particles) {
-    fxc.save(); fxc.fillStyle = p.color; fxc.strokeStyle = p.color;
-    if (p.kind === 'snow') { fxc.globalAlpha = .72; fxc.beginPath(); fxc.arc(p.x, p.y, p.r * (1 + level * .4), 0, 6.283); fxc.fill(); }
-    else if (p.kind === 'rain') { fxc.globalAlpha = .42; fxc.lineWidth = p.r; fxc.beginPath(); fxc.moveTo(p.x, p.y); fxc.lineTo(p.x - p.len * .28, p.y + p.len); fxc.stroke(); }
-    else if (p.kind === 'star') { fxc.globalAlpha = .35 + Math.abs(Math.sin(p.phase)) * .65; fxc.shadowColor = p.color; fxc.shadowBlur = 8; fxc.beginPath(); fxc.arc(p.x, p.y, p.r, 0, 6.283); fxc.fill(); }
-    else if (p.kind === 'sakura') { fxc.translate(p.x, p.y); fxc.rotate(p.rot); fxc.globalAlpha = .8; fxc.beginPath(); fxc.ellipse(0, 0, p.r, p.r * .62, 0, 0, 6.283); fxc.fill(); }
-    else if (p.kind === 'firefly') { fxc.globalAlpha = p.alpha; fxc.shadowColor = p.color; fxc.shadowBlur = 16; fxc.beginPath(); fxc.arc(p.x, p.y, p.r, 0, 6.283); fxc.fill(); }
-    else if (p.kind === 'hail') { fxc.globalAlpha = .8; fxc.beginPath(); fxc.arc(p.x, p.y, p.r, 0, 6.283); fxc.fill(); fxc.globalAlpha = .25; fxc.beginPath(); fxc.moveTo(p.x, p.y - 18); fxc.lineTo(p.x, p.y); fxc.stroke(); }
-    else if (p.kind === 'dust') { fxc.globalAlpha = .25; fxc.beginPath(); fxc.arc(p.x, p.y, p.r, 0, 6.283); fxc.fill(); }
-    fxc.restore();
+    const k = p.kind + '|' + p.color;
+    let g = groups.get(k);
+    if (!g) { g = []; groups.set(k, g); }
+    g.push(p);
   }
+  for (const [key, list] of groups) {
+    const sep = key.indexOf('|');
+    const kind = key.slice(0, sep), color = key.slice(sep + 1);
+    fxc.fillStyle = color; fxc.strokeStyle = color;
+    if (kind === 'snow') {
+      fxc.globalAlpha = .72; fxc.beginPath();
+      for (const p of list) { const r = p.r * (1 + level * .4); fxc.moveTo(p.x + r, p.y); fxc.arc(p.x, p.y, r, 0, 6.283); }
+      fxc.fill();
+    } else if (kind === 'rain') {
+      fxc.globalAlpha = .42; fxc.lineWidth = 1.35; fxc.beginPath();
+      for (const p of list) { fxc.moveTo(p.x, p.y); fxc.lineTo(p.x - p.len * .28, p.y + p.len); }
+      fxc.stroke();
+    } else if (kind === 'star') {
+      fxc.globalAlpha = .72; fxc.beginPath();
+      for (const p of list) { fxc.moveTo(p.x + p.r, p.y); fxc.arc(p.x, p.y, p.r, 0, 6.283); }
+      fxc.fill();
+    } else if (kind === 'hail') {
+      fxc.globalAlpha = .8; fxc.beginPath();
+      for (const p of list) { fxc.moveTo(p.x + p.r, p.y); fxc.arc(p.x, p.y, p.r, 0, 6.283); }
+      fxc.fill();
+      fxc.globalAlpha = .25; fxc.beginPath();
+      for (const p of list) { fxc.moveTo(p.x, p.y - 18); fxc.lineTo(p.x, p.y); }
+      fxc.stroke();
+    } else if (kind === 'dust') {
+      fxc.globalAlpha = .25; fxc.beginPath();
+      for (const p of list) { fxc.moveTo(p.x + p.r, p.y); fxc.arc(p.x, p.y, p.r, 0, 6.283); }
+      fxc.fill();
+    } else if (kind === 'sakura') {
+      fxc.globalAlpha = .8;
+      for (const p of list) {
+        fxc.save(); fxc.translate(p.x, p.y); fxc.rotate(p.rot);
+        fxc.beginPath(); fxc.ellipse(0, 0, p.r, p.r * .62, 0, 0, 6.283); fxc.fill(); fxc.restore();
+      }
+    } else if (kind === 'firefly') {
+      for (const p of list) {
+        fxc.globalAlpha = p.alpha; fxc.beginPath();
+        fxc.moveTo(p.x + p.r, p.y); fxc.arc(p.x, p.y, p.r, 0, 6.283); fxc.fill();
+      }
+    }
+  }
+  fxc.globalAlpha = 1;
 }
 function drawBackAtmosphere(now) {
   if (has('dust')) { fxc.fillStyle = 'rgba(171,127,55,.10)'; fxc.fillRect(0, 0, W, H); }
   if (has('cloud')) {
     fxc.save(); fxc.globalAlpha = .15;
-    for (let i = 0; i < 4; i++) { const x = (now * 8 + i * W / 3) % (W * 1.4) - W * .2, y = 80 + i * 90; const g = fxc.createRadialGradient(x, y, 0, x, y, 250); g.addColorStop(0, '#0b1326'); g.addColorStop(1, 'transparent'); fxc.fillStyle = g; fxc.fillRect(x - 260, y - 180, 520, 360); }
+    for (let i = 0; i < 3; i++) { const x = (now * 8 + i * W / 2.6) % (W * 1.4) - W * .2, y = 80 + i * 110; const g = fxc.createRadialGradient(x, y, 0, x, y, 250); g.addColorStop(0, '#0b1326'); g.addColorStop(1, 'transparent'); fxc.fillStyle = g; fxc.fillRect(x - 260, y - 180, 520, 360); }
     fxc.restore();
   }
   if (has('fog')) {
     fxc.save(); fxc.globalAlpha = .36;
-    for (let i = 0; i < 3; i++) { const y = H * (.25 + i * .25) + Math.sin(now * .15 + i) * 50; const g = fxc.createLinearGradient(0, y - 100, 0, y + 100); g.addColorStop(0, 'transparent'); g.addColorStop(.5, 'rgba(205,218,228,.48)'); g.addColorStop(1, 'transparent'); fxc.fillStyle = g; fxc.fillRect(0, y - 100, W, 200); }
+    for (let i = 0; i < 2; i++) { const y = H * (.3 + i * .36) + Math.sin(now * .15 + i) * 50; const g = fxc.createLinearGradient(0, y - 100, 0, y + 100); g.addColorStop(0, 'transparent'); g.addColorStop(.5, 'rgba(205,218,228,.48)'); g.addColorStop(1, 'transparent'); fxc.fillStyle = g; fxc.fillRect(0, y - 100, W, 200); }
     fxc.restore();
   }
 }
@@ -278,7 +332,7 @@ function drawFrontAtmosphere(now, dt) {
 }
 function audioLevel() { return S.audio.reduce((a, b) => a + b, 0) / Math.max(1, S.audio.length); }
 function initTree() {
-  for (let i = 0; i < 430; i++) { const y = Math.random(), r = (1 - y) * 155 * Math.sqrt(Math.random()), a = Math.random() * 6.283; S.tree.points.push({ y, r, a, size: .7 + Math.random() * 1.7, phase: Math.random() * 6.28 }); }
+  for (let i = 0; i < 220; i++) { const y = Math.random(), r = (1 - y) * 155 * Math.sqrt(Math.random()), a = Math.random() * 6.283; S.tree.points.push({ y, r, a, size: .7 + Math.random() * 1.7, phase: Math.random() * 6.28 }); }
 }
 let treeSprites = null;
 function makeTreeSprite(hex) {
@@ -334,8 +388,8 @@ function drawRhythm(now) {
 }
 function drawTrail(dt) {
   for (const p of S.trail) p.life -= dt; S.trail = S.trail.filter((p) => p.life > 0);
-  if (S.trail.length < 2) return; fxc.save(); fxc.lineCap = 'round'; fxc.shadowBlur = 16;
-  for (let i = 1; i < S.trail.length; i++) { const a = S.trail[i - 1], b = S.trail[i]; fxc.strokeStyle = `hsla(${(i * 5 + performance.now() * .04) % 360},90%,70%,${Math.min(a.life,b.life)})`; fxc.shadowColor = fxc.strokeStyle; fxc.lineWidth = 2 + b.life * 3; fxc.beginPath(); fxc.moveTo(a.x, a.y); fxc.lineTo(b.x, b.y); fxc.stroke(); } fxc.restore();
+  if (S.trail.length < 2) return; fxc.save(); fxc.lineCap = 'round';
+  for (let i = 1; i < S.trail.length; i++) { const a = S.trail[i - 1], b = S.trail[i]; fxc.strokeStyle = `hsla(${(i * 5 + performance.now() * .04) % 360},90%,70%,${Math.min(a.life,b.life)})`; fxc.lineWidth = 2 + b.life * 3; fxc.beginPath(); fxc.moveTo(a.x, a.y); fxc.lineTo(b.x, b.y); fxc.stroke(); } fxc.restore();
 }
 function drawKite(dt) {
   const k = S.kite, tx = S.mouse.x + 70, ty = S.mouse.y - 150; k.x += (tx - k.x) * Math.min(1, dt * 2.5); k.y += (ty - k.y) * Math.min(1, dt * 2.5);
@@ -388,7 +442,7 @@ function updateRippleLayers(now) {
 }
 function drawMusicAurora(now) {
   fxc.save(); fxc.globalCompositeOperation = 'screen';
-  for (let j = 0; j < 4; j++) { fxc.beginPath(); for (let x = 0; x <= W; x += 16) { const band = S.audio[Math.floor(x / W * 31)] || 0, y = H * .2 + j * 45 + Math.sin(x * .008 + now + j) * (35 + band * 90); if (x) fxc.lineTo(x, y); else fxc.moveTo(x, y); } fxc.strokeStyle = `hsla(${160 + j * 35},85%,65%,.18)`; fxc.lineWidth = 30; fxc.shadowColor = fxc.strokeStyle; fxc.shadowBlur = 30; fxc.stroke(); } fxc.restore();
+  for (let j = 0; j < 4; j++) { fxc.beginPath(); for (let x = 0; x <= W; x += 24) { const band = S.audio[Math.floor(x / W * 31)] || 0, y = H * .2 + j * 45 + Math.sin(x * .008 + now + j) * (35 + band * 90); if (x) fxc.lineTo(x, y); else fxc.moveTo(x, y); } fxc.strokeStyle = `hsla(${160 + j * 35},85%,65%,.16)`; fxc.lineWidth = 26; fxc.stroke(); } fxc.restore();
 }
 function updateMist() {
   if (!has('mist')) return;
@@ -398,10 +452,24 @@ function eraseMist(x, y) {
   if (!has('mist') || !S.mistReady) return; mctx.save(); mctx.globalCompositeOperation = 'destination-out'; const g = mctx.createRadialGradient(x, y, 4, x, y, 60); g.addColorStop(0, 'rgba(0,0,0,.75)'); g.addColorStop(1, 'rgba(0,0,0,0)'); mctx.fillStyle = g; mctx.beginPath(); mctx.arc(x, y, 60, 0, 6.283); mctx.fill(); mctx.restore();
 }
 function drawAudio() {
-  const w = audioCanvas.clientWidth, h = audioCanvas.clientHeight; actx.clearRect(0, 0, w, h);
-  if (!S.cfg.effects.audio && !audioLayer()) { audioCanvas.classList.remove('show'); return; } audioCanvas.classList.add('show');
+  const on = S.cfg.effects.audio || audioLayer();
+  if (!on) {
+    if (audioCanvas.classList.contains('show')) { audioCanvas.classList.remove('show'); actx.clearRect(0, 0, audioCanvas.width, audioCanvas.height); }
+    return;
+  }
+  audioCanvas.classList.add('show');
+  const w = audioCanvas.clientWidth, h = audioCanvas.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  actx.clearRect(0, 0, w, h);
   const n = 32, gap = 4, bw = Math.max(2, (w - gap * (n - 1)) / n);
-  for (let i = 0; i < n; i++) { const v = Math.max(.02, S.audio[i] || 0), bh = Math.pow(v, 1.35) * (h - 6), x = i * (bw + gap), g = actx.createLinearGradient(0, h - bh, 0, h); g.addColorStop(0, '#79b7ff'); g.addColorStop(1, 'rgba(145,105,220,.15)'); actx.fillStyle = g; actx.beginPath(); actx.roundRect(x, h - bh, bw, bh, 3); actx.fill(); S.audio[i] *= .96; }
+  const g = actx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#79b7ff'); g.addColorStop(1, 'rgba(145,105,220,.15)');
+  actx.fillStyle = g; actx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(.02, S.audio[i] || 0), bh = Math.pow(v, 1.35) * (h - 6), x = i * (bw + gap);
+    actx.roundRect(x, h - bh, bw, bh, 3);
+    S.audio[i] *= .96;
+  }
+  actx.fill();
 }
 
 function applyWidgets() {
@@ -512,14 +580,96 @@ const ctx=$('#ctx');
 addEventListener('contextmenu',(e)=>{if(e.target.matches('textarea,input'))return;e.preventDefault();ctx.classList.remove('hidden');ctx.style.left=Math.min(e.clientX,W-205)+'px';ctx.style.top=Math.min(e.clientY,H-230)+'px';});
 addEventListener('click',(e)=>{if(!e.target.closest('#ctx'))ctx.classList.add('hidden');});
 ctx.addEventListener('click',(e)=>{const item=e.target.closest('.ctx-item');if(!item)return;const cmd=item.dataset.cmd;ctx.classList.add('hidden');if(cmd==='refresh')send('layer_context',{value:'refresh'});else if(cmd==='open')send('open_main');else if(cmd==='wallpaper')send('open_main',{page:'wallpaper'});else if(cmd==='weather'){send('weather_refresh');notice('正在更新真实天气');}else if(cmd==='quit')send('layer_context',{value:'quit'});});
-function loop(now) {
-  const dt=Math.min(.05,(now-last)/1000);last=now;
-  if(S.cfg&&!S.paused){
-    const seconds=now/1000;fxc.clearRect(0,0,W,H);drawBackAtmosphere(seconds);updateParticles(dt);drawParticles();drawFrontAtmosphere(seconds,dt);
-    if(has('music_aurora'))drawMusicAurora(seconds);if(has('tree'))drawTree(seconds,dt);if(has('piano'))drawPiano(seconds);if(has('guzheng'))drawGuzheng();if(has('music_box'))drawMusicBox(seconds);if(has('rhythm'))drawRhythm(seconds);if(has('light_paint'))drawTrail(dt);if(has('kite'))drawKite(dt);if(has('koi'))drawKoi(dt,seconds);if(has('fishing'))drawFishing(seconds);updateRippleLayers(seconds);drawRipples(dt);updateMist();drawAudio();
-    for(let ci=S.customFns.length-1;ci>=0;ci--){try{S.customFns[ci].fn(fxc,W,H,seconds,dt,audioLevel(),S.audio,S.mouse,{cfg:S.cfg,active:S.active});}catch(err){console.warn('自定义特效运行失败',S.customFns[ci].name,err);S.customFns.splice(ci,1);}}
-    frames++;fpsTime+=dt;if(fpsTime>=2){send('layer_fps',{value:Math.round(frames/fpsTime)});frames=0;fpsTime=0;}
-  } else if(S.paused&&fpsTime>=2){send('layer_fps',{value:0});frames=0;fpsTime=0;} else if(S.paused)fpsTime+=dt;
-  requestAnimationFrame(loop);
+const HEAVY_EFFECTS = ['music_aurora', 'tree', 'piano', 'guzheng', 'music_box', 'rhythm', 'light_paint', 'kite', 'koi', 'fishing', 'water_ripple', 'vortex', 'mist', 'dust', 'thunder'];
+const INTERACTIVE_EFFECTS = ['tree', 'piano', 'guzheng', 'music_box', 'rhythm', 'light_paint', 'kite', 'koi', 'fishing', 'water_ripple', 'vortex', 'mist', 'thunder'];
+const AMBIENT_EFFECTS = ['cloud', 'fog', 'frost'];
+function canvasMode() {
+  if (!S.cfg) return 0;
+  if (S.particles.length || S.ripples.length || S.customFns.length || S.cfg.effects.audio || audioLayer() || S.active.some((id) => HEAVY_EFFECTS.includes(id))) return 2;
+  if (S.active.some((id) => AMBIENT_EFFECTS.includes(id))) return 1;
+  return 0;
 }
-resize();setInterval(()=>{updateClock();updateCountdown();},1000);requestAnimationFrame(loop);send('ready');
+// 壁纸动态背景改用 10 FPS 的变量驱动，避免全屏 CSS 动画在软件合成环境下每帧占用大量 CPU/GPU
+function animateWall(now) {
+  const w = S.cfg.wallpaper, kind = w.kind === 'anim' ? w.value : '';
+  if (!kind) return;
+  const speed = Math.max(.1, w.speed || 1), t = now / 1000, st = document.body.style;
+  if (kind === 'aurora' || kind === 'sakura') {
+    const beforePeriod = kind === 'sakura' ? 28 : 22;
+    const p = .5 - .5 * Math.cos(t / (beforePeriod / speed) * Math.PI);
+    st.setProperty('--aur-x', (-2 + 5 * p).toFixed(2) + '%');
+    st.setProperty('--aur-y', (-1 + 3 * p).toFixed(2) + '%');
+    st.setProperty('--aur-s', (1 + .08 * p).toFixed(3));
+    const q = .5 - .5 * Math.cos(t / (28 / speed) * Math.PI);
+    st.setProperty('--aur2-x', (2 - 5 * q).toFixed(2) + '%');
+    st.setProperty('--aur2-y', (2 - 4 * q).toFixed(2) + '%');
+    st.setProperty('--aur2-s', (1.04 - .04 * q).toFixed(3));
+  } else if (kind === 'starfield') {
+    const f = ((t * speed / 90) % 1) * 520;
+    st.setProperty('--star-pos', `0 ${f.toFixed(1)}px,0 ${(f * 430 / 520).toFixed(1)}px,0 ${(f * 600 / 520).toFixed(1)}px,0 ${(f * 380 / 520).toFixed(1)}px,0 ${(f * 700 / 520).toFixed(1)}px`);
+  } else if (kind === 'flow') {
+    const p = .5 - .5 * Math.cos((t * speed / 24) % 1 * Math.PI * 2);
+    st.setProperty('--flow-pos', (p * 100).toFixed(2) + '% 50%');
+  }
+}
+let lastDraw = 0, wallAnimLast = 0, canvasesHidden = false, fpsFrames = 0, fpsSentAt = performance.now(), loopTimer = 0;
+function scheduleLoop(delay) {
+  clearTimeout(loopTimer);
+  loopTimer = setTimeout(() => loop(performance.now()), delay);
+}
+function wakeLoop() {
+  if (!loopTimer) return;
+  scheduleLoop(0);
+}
+function loop(now) {
+  loopTimer = 0;
+  if (!S.cfg) { scheduleLoop(150); return; }
+  if (now - wallAnimLast >= 100) { wallAnimLast = now; animateWall(now); }
+  if (S.paused) {
+    if (now - fpsSentAt >= 2000) { send('layer_fps', { value: 0 }); fpsFrames = 0; fpsSentAt = now; }
+    scheduleLoop(400);
+    return;
+  }
+  const mode = canvasMode();
+  const interactive = !!(S.customFns.length || S.cfg.effects.audio || audioLayer() || S.active.some((id) => INTERACTIVE_EFFECTS.includes(id)));
+  // 交互动画 25 FPS / 0.75x 画布；氛围粒子 20 FPS / 0.5x；云雾霜 15 FPS / 0.5x；空闲 10 FPS 仅更新壁纸并隐藏全屏画布
+  const interval = mode === 2 ? (interactive ? 40 : 50) : mode === 1 ? 66 : 100;
+  const elapsed = now - lastDraw;
+  if (elapsed < interval - 4) { scheduleLoop(interval - elapsed); return; }
+  const dt = Math.min(.1, elapsed / 1000 || .016);
+  lastDraw = now;
+  if (mode === 0) {
+    if (!canvasesHidden) {
+      fxc.clearRect(0, 0, W, H); mctx.clearRect(0, 0, W, H);
+      fx.style.display = 'none'; mist.style.display = 'none';
+      canvasesHidden = true;
+    }
+    drawAudio();
+    if (now - fpsSentAt >= 2000) { send('layer_fps', { value: 2 }); fpsFrames = 0; fpsSentAt = now; }
+    scheduleLoop(100);
+    return;
+  }
+  setCanvasScale(interactive ? .75 : .5);
+  if (canvasesHidden) { fx.style.display = ''; mist.style.display = ''; canvasesHidden = false; }
+  const seconds = now / 1000;
+  fxc.clearRect(0, 0, W, H); drawBackAtmosphere(seconds); updateParticles(dt); drawParticles(); drawFrontAtmosphere(seconds, dt);
+  if (has('music_aurora')) drawMusicAurora(seconds);
+  if (has('tree')) drawTree(seconds, dt);
+  if (has('piano')) drawPiano(seconds);
+  if (has('guzheng')) drawGuzheng();
+  if (has('music_box')) drawMusicBox(seconds);
+  if (has('rhythm')) drawRhythm(seconds);
+  if (has('light_paint')) drawTrail(dt);
+  if (has('kite')) drawKite(dt);
+  if (has('koi')) drawKoi(dt, seconds);
+  if (has('fishing')) drawFishing(seconds);
+  updateRippleLayers(seconds); drawRipples(dt); updateMist(); drawAudio();
+  for (let ci = S.customFns.length - 1; ci >= 0; ci--) {
+    try { S.customFns[ci].fn(fxc, W, H, seconds, dt, audioLevel(), S.audio, S.mouse, { cfg: S.cfg, active: S.active }); }
+    catch (err) { console.warn('自定义特效运行失败', S.customFns[ci].name, err); S.customFns.splice(ci, 1); }
+  }
+  fpsFrames++;
+  if (now - fpsSentAt >= 2000) { send('layer_fps', { value: Math.round(fpsFrames * 1000 / (now - fpsSentAt)) }); fpsFrames = 0; fpsSentAt = now; }
+  scheduleLoop(mode === 2 ? (interactive ? 40 : 50) : 66);
+}
+resize();setInterval(()=>{updateClock();updateCountdown();},1000);scheduleLoop(0);send('ready');

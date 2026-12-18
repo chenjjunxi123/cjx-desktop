@@ -213,19 +213,23 @@ pub fn start() {
         let mut ripples: Vec<Ripple> = Vec::new();
         let mut prev_down = false;
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(16));
             let cfg = match CFG.lock() {
                 Ok(c) => *c,
                 Err(_) => continue,
             };
             if !cfg.enabled {
-                if let Some(s) = surface.as_mut() {
-                    unsafe { s.hide() };
+                if surface.as_ref().map(|s| s.shown).unwrap_or(false) {
+                    if let Some(s) = surface.as_mut() {
+                        unsafe { s.hide() };
+                    }
                 }
                 ripples.clear();
                 prev_down = false;
+                // 关闭时低频休眠，避免空转唤醒占用 CPU
+                std::thread::sleep(std::time::Duration::from_millis(300));
                 continue;
             }
+            std::thread::sleep(std::time::Duration::from_millis(16));
             unsafe {
                 let state = GetAsyncKeyState(1); // VK_LBUTTON
                 let down = (state & 0x8000u16 as i16) != 0;

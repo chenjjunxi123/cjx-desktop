@@ -8,11 +8,10 @@
 
 $ErrorActionPreference = "Stop"
 
-if (Test-Path $Pfx) {
+$cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -like "*CN=CJX Studio*" -and $_.HasPrivateKey } | Select-Object -First 1
+if (-not $cert -and (Test-Path $Pfx)) {
   $sec = ConvertTo-SecureString -String $Password -Force -AsPlainText
   $cert = Get-PfxCertificate -FilePath $Pfx -Password $sec
-} else {
-  $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -like "*CN=CJX Studio*" } | Select-Object -First 1
 }
 if (-not $cert) { throw "未找到代码签名证书，请先运行 tools\new-cert.ps1 生成。" }
 

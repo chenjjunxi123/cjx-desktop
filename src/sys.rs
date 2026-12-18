@@ -877,6 +877,8 @@ pub struct StatsMonitor {
     last_cpu: u64,
     last_tick: std::time::Instant,
     gpu_query: Option<(isize, isize)>,
+    gpu_cache: f32,
+    gpu_age: u32,
     cpu_count: usize,
 }
 
@@ -898,6 +900,8 @@ impl StatsMonitor {
                 last_cpu: 0,
                 last_tick: std::time::Instant::now(),
                 gpu_query,
+                gpu_cache: 0.0,
+                gpu_age: 0,
                 cpu_count: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
             }
         }
@@ -974,7 +978,14 @@ impl StatsMonitor {
             } else {
                 0.0
             };
-            let gpu = self.gpu_usage();
+            // GPU 计数器枚举开销较大，降低采样频率（每 3 次约 9 秒采样一次）
+            if self.gpu_query.is_some() && (self.gpu_age == 0 || self.gpu_age >= 3) {
+                self.gpu_cache = self.gpu_usage();
+                self.gpu_age = 1;
+            } else {
+                self.gpu_age = self.gpu_age.saturating_add(1);
+            }
+            let gpu = self.gpu_cache;
             Stats { cpu: cpu.min(100.0), ram, gpu, fps, ram_total: total }
         }
     }

@@ -1,4 +1,4 @@
-use std::sync::mpsc::channel;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rustfft::num_complex::Complex;
@@ -18,12 +18,22 @@ use crate::UserEvent;
 
 const BANDS: usize = 32;
 const FFT_SIZE: usize = 2048;
+static NEED_AUDIO: AtomicBool = AtomicBool::new(false);
+
+/// 仅在音频可视化 / 音频响应图层 / JS 特效启用时才采集音频，空闲时不占用 CPU
+pub fn set_enabled(enabled: bool) {
+    NEED_AUDIO.store(enabled, Ordering::Relaxed);
+}
 
 pub fn start(proxy: EventLoopProxy<UserEvent>) {
     std::thread::spawn(move || loop {
+        if !NEED_AUDIO.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(400));
+            continue;
+        }
         match capture(&proxy) {
             Ok(()) => {
-                std::thread::sleep(Duration::from_secs(2));
+                std::thread::sleep(Duration::from_millis(600));
             }
             Err(e) => {
                 log(format!("音频可视化不可用: {}", e));
@@ -62,6 +72,10 @@ fn capture(proxy: &EventLoopProxy<UserEvent>) -> Result<(), String> {
             .collect();
 
         loop {
+            if !NEED_AUDIO.load(Ordering::Relaxed) {
+                let _ = client.Stop();
+                return Ok(());
+            }
             let mut packet = capture.GetNextPacketSize().map_err(|e| e.to_string())?;
             while packet > 0 {
                 let mut data: *mut u8 = std::ptr::null_mut();
@@ -128,10 +142,10 @@ fn capture(proxy: &EventLoopProxy<UserEvent>) -> Result<(), String> {
                 let drain = acc.len().saturating_sub(keep);
                 acc.drain(..drain);
             }
-            std::thread::sleep(Duration::from_millis(8));
-            // 每秒下降一次，避免静音时残留
+            std::thread::sleep(Duration::from_millis(30));
+            // 静音时缓慢回落
             for s in smooth.iter_mut() {
-                *s *= 0.995;
+                *s *= 0.99;
             }
         }
     }

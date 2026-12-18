@@ -14,7 +14,7 @@ mod weather;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -33,7 +33,7 @@ use util::{base64_encode, json_str, log};
 pub enum UserEvent {
     Ipc { id: WindowId, msg: String },
     Audio(Vec<f32>),
-    StatsTick,
+    Stats(sys::Stats),
     WeatherTick,
     WeatherUpdated(weather::WeatherData),
     WeatherSearchResult { id: WindowId, result: Result<Vec<weather::Place>, String> },
@@ -42,9 +42,91 @@ pub enum UserEvent {
     TrayQuit,
 }
 
-pub const VERSION: &str = "1.2.2";
+pub const VERSION: &str = "1.3.0";
 
 static LAYER_VISIBLE: AtomicBool = AtomicBool::new(true);
+static LAYER_FPS: AtomicU32 = AtomicU32::new(0);
+
+/// 注入到所有页面的原生应用行为：禁止浏览器右键菜单、文本选择、拖拽与浏览器快捷键
+const NATIVE_INIT_SCRIPT: &str = r#"
+(function () {
+  var css = 'html,body{-webkit-user-select:none!important;user-select:none!important;-webkit-user-drag:none!important;}' +
+    'input,textarea,[contenteditable="true"]{-webkit-user-select:text!important;user-select:text!important;}' +
+    'img,a{-webkit-user-drag:none!important;}';
+  function inject() {
+    if (!document.documentElement) return false;
+    var s = document.createElement('style');
+    s.id = 'cjx-native-style';
+    s.textContent = css;
+    (document.head || document.documentElement).appendChild(s);
+    return true;
+  }
+  if (!inject()) {
+    document.addEventListener('DOMContentLoaded', inject, { once: true });
+  }
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
+  document.addEventListener('selectstart', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    e.preventDefault();
+  }, true);
+  document.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
+  window.addEventListener('keydown', function (e) {
+    var k = e.key || '';
+    var ctrl = e.ctrlKey || e.metaKey;
+    var t = e.target;
+    var editing = !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable));
+    var block = k === 'F5' || k === 'F7' || k === 'F12' ||
+      (ctrl && ['r', 'R', 'p', 'P', 's', 'S', 'u', 'U', 'f', 'F', '0', '+', '-', '='].indexOf(k) >= 0) ||
+      (ctrl && e.shiftKey && ['i', 'I', 'j', 'J', 'c', 'C'].indexOf(k) >= 0) ||
+      (e.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) ||
+      (k === 'Backspace' && !editing);
+    if (block) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  try { window.open = function () { return null; }; } catch (e) {}
+})();
+"#;
+
+fn harden_webview(webview: &WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Settings3, ICoreWebView2Settings5, ICoreWebView2Settings6, ICoreWebView2Settings8,
+    };
+    use windows::core::Interface;
+    use wry::WebViewExtWindows;
+    let controller = webview.controller();
+    let core = match unsafe { controller.CoreWebView2() } {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let settings = match unsafe { core.Settings() } {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    unsafe {
+        let _ = settings.SetAreDefaultContextMenusEnabled(false);
+        let _ = settings.SetAreDevToolsEnabled(false);
+        let _ = settings.SetIsZoomControlEnabled(false);
+        let _ = settings.SetIsStatusBarEnabled(false);
+        let _ = settings.SetIsBuiltInErrorPageEnabled(false);
+        if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
+            let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
+        }
+        if let Ok(s5) = settings.cast::<ICoreWebView2Settings5>() {
+            let _ = s5.SetIsPinchZoomEnabled(false);
+        }
+        if let Ok(s6) = settings.cast::<ICoreWebView2Settings6>() {
+            let _ = s6.SetIsSwipeNavigationEnabled(false);
+        }
+        if let Ok(s8) = settings.cast::<ICoreWebView2Settings8>() {
+            let _ = s8.SetIsGeneralAutofillEnabled(false);
+            let _ = s8.SetIsPasswordAutosaveEnabled(false);
+        }
+    }
+}
+
+fn launch_async(path: String) {
+    std::thread::spawn(move || sys::launch(&path));
+}
 
 struct App {
     paths: Paths,
@@ -60,8 +142,10 @@ struct App {
     windows: HashMap<WindowId, Window>,
     webviews: HashMap<WindowId, WebView>,
     stats: sys::Stats,
-    stats_monitor: sys::StatsMonitor,
     layer_fps: u32,
+    main_visible: bool,
+    dock_geom: (bool, i32, i32, i32, i32),
+    last_dock_running: Vec<bool>,
     custom_cursor_src: Option<PathBuf>,
     custom_cursor_preview: Option<String>,
     custom_cursor_video: Option<String>,
@@ -97,8 +181,10 @@ impl App {
             windows: HashMap::new(),
             webviews: HashMap::new(),
             stats: sys::Stats::default(),
-            stats_monitor: sys::StatsMonitor::new(),
             layer_fps: 0,
+            main_visible: !std::env::args().any(|a| a == "--autostart"),
+            dock_geom: (false, 0, 0, 0, 0),
+            last_dock_running: Vec::new(),
             custom_cursor_src: None,
             custom_cursor_preview: None,
             custom_cursor_video: None,
@@ -141,6 +227,7 @@ impl App {
         let icon_path = util::exe_dir().join("app.ico");
         app.tray = Tray::create(app.proxy.clone(), &icon_path);
         clickfx::configure(app.cfg.cursor.click_feedback, &app.cfg.cursor.click_style, &app.cfg.cursor.click_color);
+        app.update_audio_need();
         let a = &app.cfg.appearance;
         if a.taskbar_tint || a.taskbar_transparent || a.start_tint || a.notify_tint {
             sys::apply_appearance_tints(a);
@@ -159,16 +246,28 @@ impl App {
             .with_url(url)
             .with_autoplay(true)
             .with_transparent(transparent)
+            .with_devtools(false)
+            .with_hotkeys_zoom(false)
+            .with_initialization_script(NATIVE_INIT_SCRIPT)
             .with_ipc_handler(move |req| {
                 let _ = proxy.send_event(UserEvent::Ipc { id, msg: req.body().clone() });
             });
         if !transparent {
             builder = builder.with_background_color((11, 11, 16, 255));
         }
-        builder
+        let webview = builder
             .with_web_context(&mut self.web_ctx)
             .build()
-            .map_err(|e| format!("界面初始化失败: {}\n请重启程序，或更新 Windows 系统组件后重试。", e))
+            .map_err(|e| format!("界面初始化失败: {}\n请重启程序，或更新 Windows 系统组件后重试。", e))?;
+        harden_webview(&webview);
+        Ok(webview)
+    }
+
+    fn update_audio_need(&self) {
+        let need = self.cfg.effects.audio
+            || self.cfg.scene.layers.iter().any(|l| l.visible && l.kind == "audio")
+            || self.cfg.scene.custom_effects.iter().any(|e| e.enabled && e.lang == "js");
+        audio::set_enabled(need);
     }
 
     fn create_main(&mut self, target: &EventLoopWindowTarget<UserEvent>) -> Result<(), String> {
@@ -246,7 +345,7 @@ impl App {
             .with_resizable(false)
             .with_transparent(false)
             .with_always_on_top(true)
-            .with_visible(true)
+            .with_visible(self.cfg.dock.enabled)
             .with_inner_size(tao::dpi::LogicalSize::new(w as f64, h as f64))
             .build(target)
             .map_err(|e| format!("创建 Dock 失败: {}", e))?;
@@ -268,29 +367,47 @@ impl App {
                 drop(w);
             }
         }
+        self.dock_geom = (false, 0, 0, 0, 0);
     }
 
-    fn layout_dock(&self) {
+    fn layout_dock(&mut self) {
         let Some(id) = self.dock_id else { return };
         let Some(window) = self.windows.get(&id) else { return };
-        window.set_visible(self.cfg.dock.enabled);
-        if !self.cfg.dock.enabled {
+        let enabled = self.cfg.dock.enabled;
+        if !enabled {
+            if self.dock_geom.0 {
+                window.set_visible(false);
+                self.dock_geom = (false, 0, 0, 0, 0);
+            }
             return;
         }
         let (w, h) = self.dock_size();
-        let (wl, wt, wr, wb) = sys::get_work_area();
-        window.set_inner_size(tao::dpi::LogicalSize::new(w as f64, h as f64));
         let scale = window.scale_factor();
         let pw = (w as f64 * scale).round() as i32;
         let ph = (h as f64 * scale).round() as i32;
+        let (wl, wt, wr, wb) = sys::get_work_area();
         let (x, y) = match self.cfg.dock.position.as_str() {
             "top" => (wl + ((wr - wl) - pw) / 2, wt + 8),
             "left" => (wl + 8, wt + ((wb - wt) - ph) / 2),
             "right" => (wr - pw - 8, wt + ((wb - wt) - ph) / 2),
             _ => (wl + ((wr - wl) - pw) / 2, wb - ph - 8),
         };
-        window.set_outer_position(PhysicalPosition::new(x, y));
-        sys::set_round_region(HWND(window.hwnd() as *mut std::ffi::c_void), pw, ph, (14.0 * scale) as i32);
+        let geom = (true, x, y, w, h);
+        if self.dock_geom == geom {
+            return;
+        }
+        let prev = self.dock_geom;
+        self.dock_geom = geom;
+        if !prev.0 {
+            window.set_visible(true);
+        }
+        if prev.3 != w || prev.4 != h {
+            window.set_inner_size(tao::dpi::LogicalSize::new(w as f64, h as f64));
+            sys::set_round_region(HWND(window.hwnd() as *mut std::ffi::c_void), pw, ph, (14.0 * scale) as i32);
+        }
+        if prev.1 != x || prev.2 != y {
+            window.set_outer_position(PhysicalPosition::new(x, y));
+        }
     }
 
     fn build_state(&self) -> Value {
@@ -523,6 +640,7 @@ impl App {
         let weather_changed = self.cfg.weather != old.weather;
         self.cfg.save(&self.paths.config_file);
         self.prev_cfg = self.cfg.clone();
+        self.update_audio_need();
         self.layout_dock();
         self.push_state();
         if weather_changed {
@@ -579,7 +697,7 @@ impl App {
                     let target = std::fs::canonicalize(path).ok();
                     if let (Some(root), Some(target)) = (root, target) {
                         if target.starts_with(root) {
-                            sys::launch(&target.to_string_lossy());
+                            launch_async(target.to_string_lossy().to_string());
                         }
                     }
                 }
@@ -587,7 +705,7 @@ impl App {
             "open_folder" => {
                 let path = self.cfg.cards.folder_path.clone();
                 if std::path::Path::new(&path).is_dir() {
-                    sys::launch(&path);
+                    launch_async(path);
                 } else {
                     self.toast(id, "请先在桌面组件中设置有效文件夹");
                 }
@@ -803,11 +921,11 @@ impl App {
             "dock_launch" => {
                 if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
                     if let Some(app) = self.cfg.dock.apps.get(index) {
-                        sys::launch(&app.path);
+                        launch_async(app.path.clone());
                     }
                 }
             }
-            "dock_recycle" => sys::launch("shell:RecycleBinFolder"),
+            "dock_recycle" => launch_async("shell:RecycleBinFolder".to_string()),
             "restart_explorer" => {
                 sys::restart_explorer();
                 self.toast(id, "资源管理器已重新启动");
@@ -1368,9 +1486,10 @@ impl App {
                 }
             }
             "open_data_dir" => {
-                sys::launch(&self.paths.data.to_string_lossy());
+                launch_async(self.paths.data.to_string_lossy().to_string());
             }
             "open_main" => {
+                self.main_visible = true;
                 if let Some(window) = self.windows.get(&self.main_id) {
                     window.set_visible(true);
                     window.set_focus();
@@ -1383,6 +1502,7 @@ impl App {
                 }
             }
             "hide_main" => {
+                self.main_visible = false;
                 if let Some(window) = self.windows.get(&self.main_id) {
                     window.set_visible(false);
                 }
@@ -1405,6 +1525,7 @@ impl App {
             "layer_fps" => {
                 if let Some(fps) = v.get("value").and_then(|x| x.as_u64()) {
                     self.layer_fps = fps as u32;
+                    LAYER_FPS.store(self.layer_fps, Ordering::Relaxed);
                 }
             }
             "quit" => {
@@ -1415,6 +1536,7 @@ impl App {
                 if let Some(action) = json_str(&v, "value") {
                     match action.as_str() {
                         "open_main" => {
+                            self.main_visible = true;
                             if let Some(window) = self.windows.get(&self.main_id) {
                                 window.set_visible(true);
                                 window.set_focus();
@@ -1533,6 +1655,7 @@ impl App {
         if let WindowEvent::CloseRequested = event {
             if id == self.main_id {
                 // 主窗口关闭 = 收进托盘，进程继续提供桌面特效
+                self.main_visible = false;
                 if let Some(window) = self.windows.get(&id) {
                     window.set_visible(false);
                 }
@@ -1760,13 +1883,18 @@ fn main() {
         }
     };
 
-    // 统计线程
+    // 统计线程：采样（含较重的 PDH GPU 查询）全部放到后台线程，避免卡顿界面
     {
         let proxy = proxy.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            if proxy.send_event(UserEvent::StatsTick).is_err() {
-                break;
+        std::thread::spawn(move || {
+            let mut monitor = sys::StatsMonitor::new();
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(3000));
+                let fps = LAYER_FPS.load(Ordering::Relaxed);
+                let stats = monitor.sample(fps);
+                if proxy.send_event(UserEvent::Stats(stats)).is_err() {
+                    break;
+                }
             }
         });
     }
@@ -1810,26 +1938,41 @@ fn main() {
                     }
                 }
             }
-            Event::UserEvent(UserEvent::StatsTick) => {
+            Event::UserEvent(UserEvent::Stats(stats)) => {
                 app.check_screen_change();
-                app.stats = app.stats_monitor.sample(app.layer_fps);
-                let stats = serde_json::to_string(&app.stats).unwrap_or_default();
-                let js = format!("window.CJX && CJX.onStats({});", stats);
-                for webview in app.webviews.values() {
-                    let _ = webview.evaluate_script(&js);
-                }
-                let running = sys::running_process_names();
-                let dock_running: Vec<bool> = app.cfg.dock.apps.iter().map(|dock_app| {
-                    PathBuf::from(&dock_app.path)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_ascii_lowercase())
-                        .map(|n| running.contains(&n))
-                        .unwrap_or(false)
-                }).collect();
-                if let Some(id) = app.dock_id {
-                    if let Some(webview) = app.webviews.get(&id) {
-                        let js = format!("window.CJX && CJX.onDockRunning({});", serde_json::to_string(&dock_running).unwrap_or_default());
+                app.stats = stats;
+                app.stats.fps = app.layer_fps;
+                let stats_json = serde_json::to_string(&app.stats).unwrap_or_default();
+                let js = format!("window.CJX && CJX.onStats({});", stats_json);
+                // 主窗口隐藏时不唤醒其渲染进程；Dock 不展示性能数据，跳过
+                if app.main_visible {
+                    if let Some(webview) = app.webviews.get(&app.main_id) {
                         let _ = webview.evaluate_script(&js);
+                    }
+                }
+                if let Some(id) = app.layer_id {
+                    if let Some(webview) = app.webviews.get(&id) {
+                        let _ = webview.evaluate_script(&js);
+                    }
+                }
+                if app.cfg.dock.enabled && !app.cfg.dock.apps.is_empty() {
+                    let running = sys::running_process_names();
+                    let dock_running: Vec<bool> = app.cfg.dock.apps.iter().map(|dock_app| {
+                        PathBuf::from(&dock_app.path)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                            .map(|n| running.contains(&n))
+                            .unwrap_or(false)
+                    }).collect();
+                    // 仅在运行状态真正变化时才通知 Dock，避免无意义刷新
+                    if dock_running != app.last_dock_running {
+                        app.last_dock_running = dock_running.clone();
+                        if let Some(id) = app.dock_id {
+                            if let Some(webview) = app.webviews.get(&id) {
+                                let js = format!("window.CJX && CJX.onDockRunning({});", serde_json::to_string(&dock_running).unwrap_or_default());
+                                let _ = webview.evaluate_script(&js);
+                            }
+                        }
                     }
                 }
                 let paused = sys::should_pause_wallpaper(
@@ -1864,6 +2007,7 @@ fn main() {
                 }
             }
             Event::UserEvent(UserEvent::TrayShowMain) => {
+                app.main_visible = true;
                 if let Some(window) = app.windows.get(&app.main_id) {
                     window.set_visible(true);
                     window.set_focus();
