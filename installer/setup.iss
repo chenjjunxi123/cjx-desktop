@@ -1,6 +1,6 @@
 ﻿; CJX desktop 安装脚本（Inno Setup 6）
 #define MyAppName "CJX desktop"
-#define MyAppVersion "1.3.0"
+#define MyAppVersion "1.3.1"
 #define MyAppPublisher "陈俊熹"
 #define MyAppExeName "cjx-desktop.exe"
 #define MyAppId "{{B7E4C1F2-8D3A-4E6B-9C21-5A7F60D4E912}"
@@ -38,7 +38,7 @@ RestartApplications=no
 AppMutex=CJX_Desktop_SingleInstance_2026
 SetupLogging=yes
 ShowLanguageDialog=no
-VersionInfoVersion=1.3.0.0
+VersionInfoVersion=1.3.1.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=CJX desktop 安装程序
 VersionInfoProductName={#MyAppName}

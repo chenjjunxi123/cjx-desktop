@@ -42,7 +42,7 @@ pub enum UserEvent {
     TrayQuit,
 }
 
-pub const VERSION: &str = "1.3.0";
+pub const VERSION: &str = "1.3.1";
 
 static LAYER_VISIBLE: AtomicBool = AtomicBool::new(true);
 static LAYER_FPS: AtomicU32 = AtomicU32::new(0);
@@ -126,6 +126,15 @@ fn harden_webview(webview: &WebView) {
 
 fn launch_async(path: String) {
     std::thread::spawn(move || sys::launch(&path));
+}
+
+/// Dock 启动：应用已在运行则激活已有窗口，不重复打开新实例
+fn launch_or_focus_async(path: String) {
+    std::thread::spawn(move || {
+        if !sys::activate_running(&path) {
+            sys::launch(&path);
+        }
+    });
 }
 
 struct App {
@@ -921,7 +930,7 @@ impl App {
             "dock_launch" => {
                 if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
                     if let Some(app) = self.cfg.dock.apps.get(index) {
-                        launch_async(app.path.clone());
+                        launch_or_focus_async(app.path.clone());
                     }
                 }
             }

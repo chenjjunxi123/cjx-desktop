@@ -2,7 +2,13 @@
 
 免费、无广告的 Windows 桌面美化工具 · 作者：陈俊熹
 
-当前版本：**1.3.0**（单文件 exe，无需随附任何 DLL）
+当前版本：**1.3.1**（单文件 exe，无需随附任何 DLL）
+
+## 1.3.1 更新
+
+- **Dock 不再重复打开应用**：点击已在运行的应用（如资源管理器、Edge、记事本）会激活并置前其已有窗口（最小化时自动恢复），只有未运行时才启动新实例；Dock 增量渲染保持不重建，点击动画与自定义 JS 状态不丢失。
+- **官网历史版本改为本站直接下载**：1.3.0、1.2.2、1.2.1、1.2.0、1.1.1 安装包与 1.0.0/1.1.0 历史合集全部托管在官网 `downloads/` 目录，不再跳转 GitHub Releases。
+- **版本一致性**：主程序、安装包文件属性、界面版本号、安装向导图与官网截图全部统一为 1.3.1；1.3.0 及更早交付物继续保存在对应 `E:\` 版本目录。
 
 ## 1.3.0 更新
 
@@ -53,9 +59,9 @@
 
 ## 下载
 
-- 安装包：`CJX-desktop-Setup-1.3.0.exe`
-- 绿色版：`CJX-desktop-portable-1.3.0.zip`（解压后仅一个 `cjx-desktop.exe`）
-- 源码包：`CJX-desktop-src-1.3.0.zip`
+- 安装包：`CJX-desktop-Setup-1.3.1.exe`
+- 绿色版：`CJX-desktop-portable-1.3.1.zip`（解压后仅一个 `cjx-desktop.exe`）
+- 源码包：`CJX-desktop-src-1.3.1.zip`
 - 签名证书：`cjx-codesign.cer`（自签名 CN=CJX Studio）
 
 官网：<https://37pghtrqy9rutsi8v98.traesite.cn>  

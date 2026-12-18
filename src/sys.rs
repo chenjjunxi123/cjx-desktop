@@ -407,6 +407,130 @@ pub fn launch(path: &str) {
     }
 }
 
+/// 若目标应用已在运行且存在可见主窗口，则恢复并置前该窗口，返回 true；否则返回 false 由调用方启动新实例
+pub fn activate_running(path: &str) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow,
+        GetWindowLongW, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
+        SetForegroundWindow, SetWindowPos, GW_OWNER, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW,
+    };
+    let target = match Path::new(path).file_name().and_then(|n| n.to_str()) {
+        Some(n) if n.to_ascii_lowercase().ends_with(".exe") => n.to_ascii_lowercase(),
+        _ => return false,
+    };
+    let mut pids: Vec<u32> = Vec::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+        let mut entry = PROCESSENTRY32W::default();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snapshot, &mut entry).is_ok();
+        while ok {
+            let len = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_ascii_lowercase();
+            if name == target {
+                pids.push(entry.th32ProcessID);
+            }
+            ok = Process32NextW(snapshot, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    if pids.is_empty() {
+        return false;
+    }
+    struct Ctx {
+        pids: Vec<u32>,
+        best: HWND,
+        best_area: i64,
+    }
+    unsafe extern "system" fn cb(hwnd: HWND, l: LPARAM) -> BOOL {
+        let ctx = &mut *(l.0 as *mut Ctx);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid as *mut u32));
+        if !ctx.pids.contains(&pid) {
+            return BOOL(1);
+        }
+        if !windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        if let Ok(owner) = GetWindow(hwnd, GW_OWNER) {
+            if owner != HWND::default() {
+                return BOOL(1);
+            }
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if ex & 0x0000_0080 != 0 {
+            return BOOL(1);
+        }
+        if GetWindowTextLengthW(hwnd) <= 0 {
+            return BOOL(1);
+        }
+        let mut cls = [0u16; 128];
+        let n = GetClassNameW(hwnd, &mut cls);
+        let class_name = if n > 0 { String::from_utf16_lossy(&cls[..n as usize]) } else { String::new() };
+        if matches!(
+            class_name.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow"
+        ) {
+            return BOOL(1);
+        }
+        let iconic = IsIconic(hwnd).as_bool();
+        let area = if iconic {
+            1
+        } else {
+            let mut r = RECT::default();
+            if GetWindowRect(hwnd, &mut r).is_err() {
+                return BOOL(1);
+            }
+            let w = (r.right - r.left).max(0) as i64;
+            let h = (r.bottom - r.top).max(0) as i64;
+            if w < 200 || h < 150 {
+                return BOOL(1);
+            }
+            w * h
+        };
+        if area > ctx.best_area {
+            ctx.best_area = area;
+            ctx.best = hwnd;
+        }
+        BOOL(1)
+    }
+    let mut ctx = Ctx { pids, best: HWND::default(), best_area: 0 };
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
+        if ctx.best == HWND::default() {
+            return false;
+        }
+        if IsIconic(ctx.best).as_bool() {
+            let _ = ShowWindow(ctx.best, SW_RESTORE);
+        } else {
+            let _ = ShowWindow(ctx.best, SW_SHOW);
+        }
+        let _ = SetForegroundWindow(ctx.best);
+        if GetForegroundWindow() != ctx.best {
+            let fg = GetForegroundWindow();
+            let fg_tid = GetWindowThreadProcessId(fg, None);
+            let cur_tid = windows::Win32::System::Threading::GetCurrentThreadId();
+            let _ = windows::Win32::System::Threading::AttachThreadInput(cur_tid, fg_tid, BOOL(1));
+            let _ = BringWindowToTop(ctx.best);
+            let _ = SetForegroundWindow(ctx.best);
+            let _ = windows::Win32::System::Threading::AttachThreadInput(cur_tid, fg_tid, BOOL(0));
+        }
+        if GetForegroundWindow() != ctx.best {
+            // 最后兜底：临时置顶再取消置顶，尽量把已有窗口带到最前
+            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW;
+            let _ = SetWindowPos(ctx.best, HWND_TOPMOST, 0, 0, 0, 0, flags);
+            let _ = SetWindowPos(ctx.best, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            let _ = SetForegroundWindow(ctx.best);
+        }
+        true
+    }
+}
+
 pub fn single_instance() -> Option<HANDLE> {
     unsafe {
         let name = wstr("Local\\CJX_Desktop_SingleInstance_2026");
