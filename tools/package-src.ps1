@@ -1,5 +1,5 @@
 ﻿param(
-  [string]$Version = "1.2.1",
+  [string]$Version = "1.2.2",
   [string]$OutDir = ""
 )
 
@@ -15,7 +15,7 @@ if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
 # 源码与资源（不含 target / dist 等构建产物）
-$items = @("Cargo.toml", "Cargo.lock", "build.rs", "src", "assets", "installer", "tools", "vendor")
+$items = @("Cargo.toml", "Cargo.lock", "build.rs", "README.md", "src", "assets", "installer", "tools", "vendor")
 foreach ($i in $items) {
   $src = Join-Path $root $i
   if (Test-Path $src) { Copy-Item $src -Destination $stage -Recurse -Force }

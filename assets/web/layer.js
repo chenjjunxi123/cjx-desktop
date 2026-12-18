@@ -5,6 +5,7 @@ const S = {
   tree: { points: [], x: 0, y: 0, exploded: false, spread: 1 }, treeDrag: null,
   koi: [], food: [], kite: { x: 0, y: 0 }, cast: null, soundCtx: null,
   mistReady: false, flash: 0, lightning: [], nextThunder: 0, keyFlash: {},
+  sceneKey: '', layerTimers: {}, customFns: [], customFnsKey: '',
 };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,13 +29,14 @@ function resize() {
   if (!S.tree.x) { S.tree.x = W * .72; S.tree.y = H * .72; }
   S.tree.x = Math.min(W - 100, S.tree.x); S.tree.y = Math.min(H - 60, S.tree.y);
   makeFrost();
+  if (S.cfg) applyScene();
 }
 addEventListener('resize', resize);
 
 window.CJX = window.CJX || {};
 CJX.onState = (state) => {
   S.state = state; S.cfg = state.config;
-  applyWallpaper(); applyEffects(); applyWidgets(); applyAudio(); updateWeather(); updateIsland();
+  applyWallpaper(); applyScene(); applyEffects(); applyWidgets(); applyAudio(); updateWeather(); updateIsland();
 };
 CJX.onAudio = (bands) => { S.audio = bands; };
 CJX.onStats = (stats) => {
@@ -78,6 +80,14 @@ function applyWallpaper() {
   if (video) { video.style.objectFit = fit[1]; video.playbackRate = w.speed; video.muted = w.muted; video.volume = w.volume; }
   $('#reflection').style.backgroundImage = w.kind === 'image' && S.state.wallpaperUrl ? `url('${S.state.wallpaperUrl}')` : '';
 }
+function sceneLayers() { return (S.cfg && S.cfg.scene && S.cfg.scene.layers) || []; }
+function sceneParticleLayers() { return sceneLayers().filter((l) => l.visible && l.kind === 'particle' && l.value); }
+function audioLayer() { return sceneLayers().find((l) => l.visible && l.kind === 'audio'); }
+function hexRgb(hex) {
+  const t = String(hex || '').trim().replace('#', '');
+  if (t.length >= 6) return [parseInt(t.slice(0, 2), 16) || 175, parseInt(t.slice(2, 4), 16) || 220, parseInt(t.slice(4, 6), 16) || 255];
+  return [175, 220, 255];
+}
 function activeEffects() {
   const c = S.cfg, weather = S.state.weather || {};
   let list = (c.effects.active || []).slice();
@@ -85,10 +95,13 @@ function activeEffects() {
     list = list.filter((id) => !WEATHER_EFFECTS.includes(id));
     if (weather.ok) list.push(...(weather.effects || []));
   }
+  for (const l of sceneParticleLayers()) list.push(l.value);
   return [...new Set(list)];
 }
 function opt(id) {
   const d = DEFAULTS[id] || [100, 1, 1, '#ffffff'], o = (S.cfg.effects.opts || {})[id] || {};
+  const layer = sceneParticleLayers().find((l) => l.value === id);
+  if (layer) return { count: layer.count ?? d[0], speed: layer.speed ?? d[1], size: layer.size ?? d[2], color: layer.color ?? d[3] };
   return { count: o.count ?? d[0], speed: o.speed ?? d[1], size: o.size ?? d[2], color: o.color ?? d[3] };
 }
 function applyEffects() {
@@ -106,6 +119,80 @@ function applyEffects() {
   if (!has('mist')) { mctx.clearRect(0, 0, W, H); S.mistReady = false; }
   if (has('tree') && !S.tree.points.length) initTree();
   if (has('koi') && !S.koi.length) initKoi();
+  applyAudioLayer();
+}
+function applyAudioLayer() {
+  const l = audioLayer();
+  if (l) {
+    audioCanvas.style.left = (l.x ?? 50) + '%'; audioCanvas.style.top = (l.y ?? 86) + '%';
+    audioCanvas.style.width = (l.w ?? 44) + '%'; audioCanvas.style.height = (l.h ?? 9) + '%';
+    audioCanvas.style.bottom = 'auto'; audioCanvas.style.transform = 'translate(-50%, -50%)';
+    audioCanvas.style.opacity = l.opacity ?? 1;
+  } else {
+    audioCanvas.style.left = ''; audioCanvas.style.top = ''; audioCanvas.style.width = ''; audioCanvas.style.height = '';
+    audioCanvas.style.bottom = ''; audioCanvas.style.transform = ''; audioCanvas.style.opacity = '';
+  }
+}
+function applyCustomEffects() {
+  const list = ((S.cfg.scene && S.cfg.scene.custom_effects) || []).filter((e) => e.enabled && e.lang === 'js');
+  const key = list.map((e) => (e.name || '') + '\u0001' + (e.code || '')).join('\u0002');
+  if (key === S.customFnsKey) return;
+  S.customFnsKey = key; S.customFns = [];
+  list.forEach((e, i) => {
+    try {
+      const fn = new Function('ctx', 'W', 'H', 'now', 'dt', 'level', 'audio', 'mouse', 'api', '"use strict";\n' + (e.code || ''));
+      S.customFns.push({ fn, name: e.name || ('JS 特效 ' + (i + 1)) });
+    } catch (err) { console.warn('自定义特效编译失败', e.name, err); }
+  });
+}
+function applyScene() {
+  const scene = S.cfg.scene || {}, layers = scene.layers || [];
+  const key = JSON.stringify(layers);
+  if (key !== S.sceneKey) {
+    S.sceneKey = key; S.layerTimers = {};
+    const root = $('#sceneLayers');
+    root.innerHTML = '';
+    layers.forEach((l, i) => {
+      if (!l.visible || (l.kind !== 'image' && l.kind !== 'video')) return;
+      const el = document.createElement('div');
+      el.className = 'scene-layer'; el.dataset.index = String(i);
+      el.style.left = (l.x ?? 0) + '%'; el.style.top = (l.y ?? 0) + '%';
+      el.style.width = (l.w ?? 100) + '%'; el.style.height = (l.h ?? 100) + '%';
+      el.style.opacity = String(l.opacity ?? 1);
+      el.style.transform = `rotate(${l.rotation || 0}deg)`;
+      el.style.mixBlendMode = l.blend || 'normal';
+      if (l.mask === 'circle') {
+        el.style.borderRadius = '50%';
+        el.style.webkitMaskImage = 'radial-gradient(circle, #000 68%, transparent 100%)';
+        el.style.maskImage = 'radial-gradient(circle, #000 68%, transparent 100%)';
+      } else if (l.mask === 'rounded') {
+        el.style.borderRadius = '28px';
+      } else if (l.mask === 'linear') {
+        el.style.webkitMaskImage = 'linear-gradient(180deg, #000 55%, transparent 100%)';
+        el.style.maskImage = 'linear-gradient(180deg, #000 55%, transparent 100%)';
+      }
+      if (l.kind === 'image') {
+        if (l.value) el.style.backgroundImage = `url('/wallpaper/${encodeURIComponent(l.value)}')`;
+      } else if (l.value) {
+        const v = document.createElement('video');
+        v.src = `/wallpaper/${encodeURIComponent(l.value)}`;
+        v.loop = true; v.muted = true; v.autoplay = true; v.playsInline = true;
+        v.play().catch(() => {});
+        el.appendChild(v);
+      }
+      root.appendChild(el);
+    });
+  }
+  const mask = scene.mask || { kind: 'none' };
+  const wp = $('#wallpaper');
+  let maskImg = '';
+  const feather = Math.max(0, Math.min(100, mask.feather ?? 45));
+  if (mask.kind === 'vignette') maskImg = `radial-gradient(ellipse at center, #000 ${Math.max(0, 100 - feather)}%, transparent 100%)`;
+  else if (mask.kind === 'circle') maskImg = `radial-gradient(circle at 50% 50%, #000 ${Math.max(0, 100 - feather)}%, transparent 100%)`;
+  else if (mask.kind === 'linear') maskImg = `linear-gradient(${mask.angle ?? 180}deg, #000 ${Math.max(0, 100 - feather)}%, transparent 100%)`;
+  wp.style.webkitMaskImage = maskImg; wp.style.maskImage = maskImg;
+  wp.style.borderRadius = mask.kind === 'rounded' ? Math.round(Math.min(W, H) * (mask.radius ?? 18) / 200) + 'px' : '';
+  applyCustomEffects();
 }
 function makeParticle(kind, o, spread) {
   const p = { kind, color: o.color, size: o.size, speed: o.speed, x: Math.random() * W, y: spread ? Math.random() * H : -20, vx: 0, vy: 0, r: 1, rot: Math.random() * 6.28, phase: Math.random() * 6.28, alpha: 1 };
@@ -273,7 +360,31 @@ function drawFishing(now) {
 }
 function drawRipples(dt) {
   for (const r of S.ripples) r.life += dt; S.ripples = S.ripples.filter((r) => r.life < (r.max || 1));
-  fxc.save(); for (const r of S.ripples) { const t = r.life / (r.max || 1); fxc.strokeStyle = `rgba(175,220,255,${(1 - t) * .65})`; fxc.lineWidth = 1.5; fxc.beginPath(); fxc.ellipse(r.x, r.y, t * 90, t * 24, 0, 0, 6.283); fxc.stroke(); } fxc.restore();
+  fxc.save();
+  for (const r of S.ripples) {
+    const t = r.life / (r.max || 1), rgb = hexRgb(r.color || '#afdcff');
+    fxc.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${(1 - t) * .65})`;
+    fxc.lineWidth = 1.5;
+    const sx = (r.scale || 90) * t;
+    fxc.beginPath(); fxc.ellipse(r.x, r.y, sx, Math.max(1, sx * .27), 0, 0, 6.283); fxc.stroke();
+  }
+  fxc.restore();
+}
+function updateRippleLayers(now) {
+  for (const l of sceneLayers()) {
+    if (!l.visible || l.kind !== 'ripple') continue;
+    const key = (l.name || 'ripple') + '|' + l.x + '|' + l.y;
+    if (!S.layerTimers[key]) S.layerTimers[key] = now + Math.random() * 600;
+    if (now > S.layerTimers[key]) {
+      const speed = Math.max(.1, l.speed || 1);
+      S.layerTimers[key] = now + 2600 / speed;
+      S.ripples.push({
+        x: (l.x ?? 50) / 100 * W, y: (l.y ?? 50) / 100 * H, life: 0,
+        max: Math.max(.6, l.size || 1), color: l.color || '#a8d8ff',
+        scale: Math.max(24, (l.count || 1) * 24 * (l.size || 1)),
+      });
+    }
+  }
 }
 function drawMusicAurora(now) {
   fxc.save(); fxc.globalCompositeOperation = 'screen';
@@ -288,7 +399,7 @@ function eraseMist(x, y) {
 }
 function drawAudio() {
   const w = audioCanvas.clientWidth, h = audioCanvas.clientHeight; actx.clearRect(0, 0, w, h);
-  if (!S.cfg.effects.audio) { audioCanvas.classList.remove('show'); return; } audioCanvas.classList.add('show');
+  if (!S.cfg.effects.audio && !audioLayer()) { audioCanvas.classList.remove('show'); return; } audioCanvas.classList.add('show');
   const n = 32, gap = 4, bw = Math.max(2, (w - gap * (n - 1)) / n);
   for (let i = 0; i < n; i++) { const v = Math.max(.02, S.audio[i] || 0), bh = Math.pow(v, 1.35) * (h - 6), x = i * (bw + gap), g = actx.createLinearGradient(0, h - bh, 0, h); g.addColorStop(0, '#79b7ff'); g.addColorStop(1, 'rgba(145,105,220,.15)'); actx.fillStyle = g; actx.beginPath(); actx.roundRect(x, h - bh, bw, bh, 3); actx.fill(); S.audio[i] *= .96; }
 }
@@ -405,7 +516,8 @@ function loop(now) {
   const dt=Math.min(.05,(now-last)/1000);last=now;
   if(S.cfg&&!S.paused){
     const seconds=now/1000;fxc.clearRect(0,0,W,H);drawBackAtmosphere(seconds);updateParticles(dt);drawParticles();drawFrontAtmosphere(seconds,dt);
-    if(has('music_aurora'))drawMusicAurora(seconds);if(has('tree'))drawTree(seconds,dt);if(has('piano'))drawPiano(seconds);if(has('guzheng'))drawGuzheng();if(has('music_box'))drawMusicBox(seconds);if(has('rhythm'))drawRhythm(seconds);if(has('light_paint'))drawTrail(dt);if(has('kite'))drawKite(dt);if(has('koi'))drawKoi(dt,seconds);if(has('fishing'))drawFishing(seconds);if(has('water_ripple')||has('rain')||has('hail')||has('koi'))drawRipples(dt);updateMist();drawAudio();
+    if(has('music_aurora'))drawMusicAurora(seconds);if(has('tree'))drawTree(seconds,dt);if(has('piano'))drawPiano(seconds);if(has('guzheng'))drawGuzheng();if(has('music_box'))drawMusicBox(seconds);if(has('rhythm'))drawRhythm(seconds);if(has('light_paint'))drawTrail(dt);if(has('kite'))drawKite(dt);if(has('koi'))drawKoi(dt,seconds);if(has('fishing'))drawFishing(seconds);updateRippleLayers(seconds);drawRipples(dt);updateMist();drawAudio();
+    for(let ci=S.customFns.length-1;ci>=0;ci--){try{S.customFns[ci].fn(fxc,W,H,seconds,dt,audioLevel(),S.audio,S.mouse,{cfg:S.cfg,active:S.active});}catch(err){console.warn('自定义特效运行失败',S.customFns[ci].name,err);S.customFns.splice(ci,1);}}
     frames++;fpsTime+=dt;if(fpsTime>=2){send('layer_fps',{value:Math.round(frames/fpsTime)});frames=0;fpsTime=0;}
   } else if(S.paused&&fpsTime>=2){send('layer_fps',{value:0});frames=0;fpsTime=0;} else if(S.paused)fpsTime+=dt;
   requestAnimationFrame(loop);

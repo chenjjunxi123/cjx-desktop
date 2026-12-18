@@ -11,6 +11,7 @@ const CJX = {
 
 const ICONS = {
   wallpaper: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 4 4 4-5 4 4"/>',
+  scene: '<path d="M4 5h16v14H4z"/><path d="M4 15l4-4 3 3 3-4 6 6"/><path d="M8 9h.01"/><path d="M17 3v3M15.5 4.5h3"/>',
   widgets: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   interact: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/>',
   dock: '<rect x="3" y="14" width="18" height="7" rx="3"/><path d="M7 10V7h3v3M14 10V4h3v6"/>',
@@ -22,11 +23,12 @@ const ICONS = {
 };
 
 const NAV = [
-  ['wallpaper', '动态壁纸'], ['widgets', '桌面组件'], ['interact', '桌面互动'], ['dock', 'Dock 栏'],
+  ['wallpaper', '动态壁纸'], ['scene', '场景工坊'], ['widgets', '桌面组件'], ['interact', '桌面互动'], ['dock', 'Dock 栏'],
   ['weather', '真实天气'], ['mods', '系统模组'], ['cursor', '鼠标指针'], ['monitor', '资源监控'],
 ];
 const META = {
   wallpaper: ['动态壁纸', '图片、视频与程序动画壁纸，支持画面调整、播放速度和智能暂停。'],
+  scene: ['场景工坊', '叠加图片、视频、粒子、波纹与音频响应图层，设置蒙版，编写自定义特效并保存或导出整套场景。'],
   widgets: ['桌面组件', '时钟、农历日历、天气、倒计时、便签、待办、系统状态、音乐与应用文件夹。'],
   interact: ['桌面互动', '天气粒子、乐器、星尘圣诞树、锦鲤、光绘、水雾、涟漪与音频互动。'],
   dock: ['Dock 栏', '应用启动、运行指示、回收站、位置、放大、材质与自动隐藏。'],
@@ -69,6 +71,19 @@ const ANIMS = [
   ['flow', '流光', 'anim-flow-bg', '缓慢流动的渐变'], ['sakura', '樱花夜', 'anim-sakura-bg', '夜色与花影'],
 ];
 const WALL_LABELS = { 'builtin-aurora.jpg': '极光', 'builtin-rose.jpg': '玫瑰雾', 'builtin-ocean.jpg': '深海', 'builtin-dusk.jpg': '暮色山峦', 'builtin-neon.jpg': '霓虹网格', 'builtin-dawn.jpg': '晨雾' };
+const BLEND_MODES = [['normal', '正常'], ['screen', '滤色'], ['overlay', '叠加'], ['multiply', '正片叠底'], ['lighten', '变亮'], ['soft-light', '柔光']];
+const LAYER_MASKS = [['none', '无'], ['circle', '圆形'], ['rounded', '圆角'], ['linear', '线性渐变']];
+const LAYER_KINDS = [['image', '图片'], ['video', '视频'], ['particle', '粒子'], ['ripple', '波纹'], ['audio', '音频响应']];
+const DOCK_JS_EXAMPLE = `// Dock 自定义动画示例：呼吸光晕 + 底部装饰点
+api.frame((t, dt) => {
+  const glow = 16 + Math.sin(t * 2) * 8;
+  bar.style.boxShadow = '0 12px 30px rgba(0,0,0,.38), 0 0 ' + glow + 'px rgba(112,165,255,.38)';
+});
+if (deco) {
+  const dot = document.createElement('div');
+  dot.style.cssText = 'position:absolute;left:50%;bottom:2px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#70a5ff;box-shadow:0 0 12px #70a5ff;';
+  deco.appendChild(dot);
+}`;
 const CURSORS = [
   { id: 'cjx-neon', name: '霓虹', desc: '粉紫描边与辉光', theme: { fill: '#fff', stroke: '#2a0f2e', accent: '#ff5d8f', glow: true } },
   { id: 'cjx-minimal', name: '极简', desc: '纯白填充与深色描边', theme: { fill: '#fff', stroke: '#111', accent: '#fff', glow: false } },
@@ -137,7 +152,7 @@ function updateShell() {
   $('#topTitle').textContent = meta[0];
 }
 function renderPage() {
-  const fn = { wallpaper: pageWallpaper, widgets: pageWidgets, interact: pageInteract, dock: pageDock, weather: pageWeather, mods: pageMods, cursor: pageCursor, monitor: pageMonitor, settings: pageSettings }[CJX.page];
+  const fn = { wallpaper: pageWallpaper, scene: pageScene, widgets: pageWidgets, interact: pageInteract, dock: pageDock, weather: pageWeather, mods: pageMods, cursor: pageCursor, monitor: pageMonitor, settings: pageSettings }[CJX.page];
   $('#headActions').innerHTML = headActions()[CJX.page] || '';
   $('#page').innerHTML = fn ? fn() : '';
   $('#page').classList.remove('page-enter');
@@ -148,11 +163,12 @@ function renderPage() {
 function headActions() {
   return {
     wallpaper: '<button class="btn" data-act="pick-wall" data-kind="image">导入图片</button><button class="btn primary" data-act="pick-wall" data-kind="video">导入视频</button>',
+    scene: '<button class="btn primary" data-act="scene-save">保存场景</button><button class="btn" data-act="scene-export">导出</button><button class="btn" data-act="scene-import">导入</button>',
     interact: '<button class="btn" data-act="save-preset">保存当前组合</button>',
     dock: '<button class="btn primary" data-act="dock-add">添加应用</button>',
     weather: '<button class="btn primary" data-act="weather-refresh">立即刷新</button>',
     mods: '<button class="btn" data-act="mods-restore">恢复默认</button><button class="btn danger" data-act="restart-explorer">重启资源管理器</button>',
-    cursor: '<button class="btn" data-act="cursor-import">导入 CUR / ANI</button><button class="btn ghost" data-act="cursor-restore">恢复系统默认</button>',
+    cursor: '<button class="btn" data-act="cursor-import">导入 CUR / ANI</button><button class="btn" data-act="cursor-export-pack">导出光标包</button><button class="btn ghost" data-act="cursor-restore">恢复系统默认</button>',
     settings: '<button class="btn danger" data-act="quit">退出 CJX desktop</button>',
   };
 }
@@ -172,6 +188,12 @@ function rangeRow(path, title, min, max, step, value, unit = '', multiplier = 1)
 function selectRow(path, title, value, options) {
   return `<div class="editor-row"><div class="editor-label">${title}</div><select data-act="set" data-path="${path}">${options.map(([v, n]) => `<option value="${v}" ${value === v ? 'selected' : ''}>${n}</option>`).join('')}</select><div class="flex-space"></div></div>`;
 }
+function colorRow(path, title, value) {
+  return `<div class="editor-row"><div class="editor-label">${title}</div><input type="color" data-act="set" data-path="${path}" value="${esc(value)}"><div class="flex-space"></div></div>`;
+}
+function layerNum(index, key, label, value, min, max, step) {
+  return `<label class="prop-field">${label}<input class="text-input tiny" type="number" min="${min}" max="${max}" step="${step}" data-act="scene-layer" data-index="${index}" data-key="${key}" data-number="1" value="${Number(value ?? 0)}"></label>`;
+}
 function currentWallpaper() {
   const w = cfg().wallpaper;
   if (w.kind === 'anim') return (ANIMS.find((a) => a[0] === w.value) || [, '动态壁纸'])[1];
@@ -188,6 +210,84 @@ function pageWallpaper() {
   }).join('');
   const controls = `<div class="settings-block">${selectRow('wallpaper.fit', '画面适配', w.fit, [['cover', '填充屏幕'], ['contain', '完整显示'], ['stretch', '拉伸'], ['center', '居中']])}${rangeRow('wallpaper.speed', '动画 / 视频速度', .2, 3, .1, w.speed, 'x')}${rangeRow('wallpaper.volume', '视频音量', 0, 1, .05, w.volume, '%', 100)}${switchRow('wallpaper.muted', '视频静音', '关闭静音后播放壁纸视频原声', w.muted)}${rangeRow('wallpaper.brightness', '亮度', 20, 180, 1, w.brightness, '%')}${rangeRow('wallpaper.contrast', '对比度', 20, 180, 1, w.contrast, '%')}${rangeRow('wallpaper.saturation', '饱和度', 0, 200, 1, w.saturation, '%')}${rangeRow('wallpaper.hue', '色相', -180, 180, 1, w.hue, '°')}${rangeRow('wallpaper.gamma', '伽马', 30, 220, 1, w.gamma, '%')}${switchRow('wallpaper.pause_fullscreen', '全屏应用时暂停', '检测到全屏前台应用时暂停视频和互动绘制', w.pause_fullscreen)}${switchRow('wallpaper.pause_battery', '使用电池时暂停', '断开电源后暂停动态壁纸以节省电量', w.pause_battery)}</div>`;
   return section('程序动画', '无需外部壁纸文件，实时渲染', `<div class="wall-grid">${anim}</div>`) + section('图片与视频', '支持 JPG、PNG、WebP、BMP、MP4 与 WebM', `<div class="wall-grid">${files}</div>`) + section('播放与画面', '所有修改立即同步到桌面', controls);
+}
+
+function pageScene() {
+  const st = CJX.state, scene = cfg().scene || {}, mask = scene.mask || {};
+  const wps = st.wallpapers || [];
+  const scenes = st.scenes || [];
+  const sceneList = scenes.length ? scenes.map((s) => `<div class="row"><div class="row-main"><div class="row-title">${esc(s.name)}</div><div class="row-sub">${esc(s.file)}</div></div><button class="btn small primary" data-act="scene-load" data-file="${esc(s.file)}">载入</button><button class="btn small ghost" data-act="scene-del" data-file="${esc(s.file)}">删除</button></div>`).join('') : '<div class="empty-state">还没有保存的场景。场景会保存壁纸、图层、蒙版、特效代码、Dock 与桌面组件等整套美化工程。</div>';
+  const layerCards = (scene.layers || []).map((l, i) => {
+    const isMedia = l.kind === 'image' || l.kind === 'video';
+    let valueField = '';
+    if (isMedia) {
+      const opts = wps.filter((f) => (l.kind === 'video') === (f.kind === 'video')).map((f) => `<option value="${esc(f.file)}" ${f.file === l.value ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
+      valueField = `<div class="editor-row"><div class="editor-label">素材文件</div><select data-act="scene-layer" data-index="${i}" data-key="value">${l.value ? '' : '<option value="">未选择</option>'}${opts}</select><button class="btn small" data-act="scene-layer-pick" data-index="${i}">选择文件</button><div class="flex-space"></div></div>`;
+    } else if (l.kind === 'particle') {
+      const opts = EFFECTS.filter((e) => e.particle).map((e) => `<option value="${e.id}" ${e.id === l.value ? 'selected' : ''}>${e.name}</option>`).join('');
+      valueField = `<div class="editor-row"><div class="editor-label">粒子效果</div><select data-act="scene-layer" data-index="${i}" data-key="value">${opts}</select><div class="flex-space"></div></div>`;
+    }
+    let props = '';
+    if (isMedia) {
+      props = `<div class="layer-props">
+        ${layerNum(i, 'x', '左侧 %', l.x, 0, 100, 1)}${layerNum(i, 'y', '顶部 %', l.y, 0, 100, 1)}
+        ${layerNum(i, 'w', '宽度 %', l.w, 1, 200, 1)}${layerNum(i, 'h', '高度 %', l.h, 1, 200, 1)}
+        ${layerNum(i, 'opacity', '不透明度', l.opacity, 0, 1, 0.05)}${layerNum(i, 'rotation', '旋转 °', l.rotation, -180, 180, 1)}
+        <label class="prop-field">混合模式<select data-act="scene-layer" data-index="${i}" data-key="blend">${BLEND_MODES.map(([v, n]) => `<option value="${v}" ${v === (l.blend || 'normal') ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="prop-field">图层蒙版<select data-act="scene-layer" data-index="${i}" data-key="mask">${LAYER_MASKS.map(([v, n]) => `<option value="${v}" ${v === (l.mask || 'none') ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </div>`;
+    } else if (l.kind === 'particle') {
+      props = `<div class="layer-props">
+        ${layerNum(i, 'count', '数量', l.count, 10, 320, 5)}${layerNum(i, 'speed', '速度', l.speed, 0.2, 3, 0.1)}
+        ${layerNum(i, 'size', '尺寸', l.size, 0.4, 3, 0.1)}
+        <label class="prop-field">颜色<input type="color" data-act="scene-layer" data-index="${i}" data-key="color" value="${esc(l.color || '#ffffff')}"></label>
+      </div>`;
+    } else if (l.kind === 'ripple') {
+      props = `<div class="layer-props">
+        ${layerNum(i, 'x', '中心 X %', l.x, 0, 100, 1)}${layerNum(i, 'y', '中心 Y %', l.y, 0, 100, 1)}
+        ${layerNum(i, 'count', '波纹强度', l.count, 1, 10, 1)}${layerNum(i, 'speed', '频率', l.speed, 0.2, 4, 0.1)}
+        ${layerNum(i, 'size', '持续时间', l.size, 0.5, 3, 0.1)}
+        <label class="prop-field">颜色<input type="color" data-act="scene-layer" data-index="${i}" data-key="color" value="${esc(l.color || '#a8d8ff')}"></label>
+      </div>`;
+    } else if (l.kind === 'audio') {
+      props = `<div class="layer-props">
+        ${layerNum(i, 'x', '中心 X %', l.x, 0, 100, 1)}${layerNum(i, 'y', '中心 Y %', l.y, 0, 100, 1)}
+        ${layerNum(i, 'w', '宽度 %', l.w, 5, 100, 1)}${layerNum(i, 'h', '高度 %', l.h, 3, 60, 1)}
+        ${layerNum(i, 'opacity', '不透明度', l.opacity, 0, 1, 0.05)}
+      </div>`;
+    }
+    return `<div class="layer-card">
+      <div class="layer-head">
+        <input class="text-input short" type="text" data-act="scene-layer" data-index="${i}" data-key="name" value="${esc(l.name)}">
+        <select data-act="scene-layer" data-index="${i}" data-key="kind">${LAYER_KINDS.map(([v, n]) => `<option value="${v}" ${v === l.kind ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <label class="mini-check"><input type="checkbox" data-act="scene-layer" data-index="${i}" data-key="visible" ${l.visible ? 'checked' : ''}>显示</label>
+        <div class="flex-space"></div>
+        <button class="btn small ghost" data-act="scene-layer-move" data-index="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>上移</button>
+        <button class="btn small ghost" data-act="scene-layer-move" data-index="${i}" data-dir="1" ${i === (scene.layers || []).length - 1 ? 'disabled' : ''}>下移</button>
+        <button class="btn small ghost" data-act="scene-layer-remove" data-index="${i}">删除</button>
+      </div>
+      ${valueField}${props}
+    </div>`;
+  }).join('') || '<div class="empty-state">还没有叠加图层。点击右上角按钮添加图片、视频、粒子、波纹或音频响应图层。</div>';
+  const effects = (scene.custom_effects || []).map((e, i) => `<div class="effect-editor">
+      <div class="layer-head">
+        <span class="lang-badge">${esc((e.lang || 'js').toUpperCase())}</span>
+        <input class="text-input short" type="text" id="ceName${i}" value="${esc(e.name || '')}">
+        <select id="ceLang${i}">${[['js', 'JS 实时渲染'], ['hlsl', 'HLSL 像素着色器'], ['cpp', 'C++ 特效']].map(([v, n]) => `<option value="${v}" ${v === (e.lang || 'js') ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <label class="switch"><input type="checkbox" data-act="custom-effect-toggle" data-index="${i}" ${e.enabled ? 'checked' : ''}><span></span></label>
+        <div class="flex-space"></div>
+        <button class="btn small primary" data-act="custom-effect-save" data-index="${i}">保存</button>
+        <button class="btn small" data-act="custom-effect-check" data-index="${i}">检查 / 编译</button>
+        <button class="btn small ghost" data-act="custom-effect-del" data-index="${i}">删除</button>
+      </div>
+      <textarea class="code-editor" id="ceCode${i}" spellcheck="false">${esc(e.code || '')}</textarea>
+      ${e.check ? `<div class="check-line">${esc(e.check)}</div>` : ''}
+    </div>`).join('') || '<div class="empty-state">还没有自定义特效。可新增 JS、HLSL 或 C++ 特效。</div>';
+  const sceneSection = section('场景文件', '保存、导出或再次导入整套美化工程（.cjxscene）', `<div class="settings-block">${sceneList}</div>`);
+  const layerSection = section('图层叠加', '在壁纸之上叠加图片、视频、粒子、波纹与音频响应特效', layerCards, '<div class="chip-row"><button class="btn small" data-act="scene-layer-add" data-kind="image">+ 图片</button><button class="btn small" data-act="scene-layer-add" data-kind="video">+ 视频</button><button class="btn small" data-act="scene-layer-add" data-kind="particle">+ 粒子</button><button class="btn small" data-act="scene-layer-add" data-kind="ripple">+ 波纹</button><button class="btn small" data-act="scene-layer-add" data-kind="audio">+ 音频响应</button></div>');
+  const maskSection = section('蒙版', '对壁纸与叠加图层整体应用蒙版', `<div class="settings-block">${selectRow('scene.mask.kind', '蒙版类型', mask.kind || 'none', [['none', '无'], ['vignette', '暗角'], ['circle', '圆形聚焦'], ['linear', '线性渐变'], ['rounded', '圆角窗口']])}${rangeRow('scene.mask.feather', '羽化程度', 0, 100, 1, mask.feather ?? 45, '%')}${rangeRow('scene.mask.angle', '线性角度', 0, 360, 1, mask.angle ?? 180, '°')}${rangeRow('scene.mask.radius', '圆角半径', 0, 50, 1, mask.radius ?? 18, '')}</div>`);
+  const effectSection = section('自定义特效编辑器', 'JS 特效在桌面层实时绘制；HLSL 调用系统 D3DCompile 检查语法，C++ 调用本机 MSVC 编译器检查语法；源码随场景保存与导出', effects, '<div class="chip-row"><button class="btn small" data-act="custom-effect-add" data-lang="js">+ JS</button><button class="btn small" data-act="custom-effect-add" data-lang="hlsl">+ HLSL</button><button class="btn small" data-act="custom-effect-add" data-lang="cpp">+ C++</button></div>');
+  return sceneSection + layerSection + maskSection + effectSection + '<div class="notice">提示：JS 自定义特效可访问 ctx、W、H、now、dt、level、audio、mouse、api，每帧执行并自动隔离错误。HLSL / C++ 源码会完整保存到场景文件中，便于继续开发或随场景导出。</div>';
 }
 
 function pageWidgets() {
@@ -223,8 +323,9 @@ function pageDock() {
   const d = cfg().dock;
   const icons = d.apps.map((a) => `<div class="dp-icon" title="${esc(a.name)}">${a.icon ? `<img src="/icons/${a.icon}">` : esc(a.name.slice(0, 1))}</div>`).join('') + (d.recycle_bin ? '<div class="dp-icon recycle">回</div>' : '');
   const rows = d.apps.map((a, i) => `<div class="row"><div class="dp-icon small-icon">${a.icon ? `<img src="/icons/${a.icon}">` : esc(a.name.slice(0, 1))}</div><div class="row-main"><div class="row-title">${esc(a.name)}</div><div class="row-sub">${esc(a.path)}</div></div><button class="btn small ghost" data-act="dock-move" data-from="${i}" data-to="${i - 1}" ${i === 0 ? 'disabled' : ''}>上移</button><button class="btn small ghost" data-act="dock-move" data-from="${i}" data-to="${i + 1}" ${i === d.apps.length - 1 ? 'disabled' : ''}>下移</button><button class="btn small" data-act="dock-launch" data-index="${i}">打开</button><button class="btn small ghost" data-act="dock-remove" data-index="${i}">移除</button></div>`).join('') || '<div class="empty-state">点击右上角添加 EXE 或快捷方式</div>';
-  const settings = `<div class="settings-block">${switchRow('dock.enabled', '显示 Dock', '关闭后保留应用列表', d.enabled)}${selectRow('dock.position', '屏幕位置', d.position, [['bottom', '底部'], ['top', '顶部'], ['left', '左侧'], ['right', '右侧']])}${selectRow('dock.theme', 'Dock 材质', d.theme, [['glass', '液态玻璃'], ['dark', '深色'], ['light', '白色']])}${rangeRow('dock.icon_size', '图标大小', 32, 64, 2, d.icon_size, 'px')}${rangeRow('dock.magnify', '悬停放大', 1, 2, .05, d.magnify, 'x')}${rangeRow('dock.opacity', '背景不透明度', .3, 1, .05, d.opacity, '%', 100)}${switchRow('dock.autohide', '自动隐藏', '鼠标离开后收起，靠近后展开', d.autohide)}${switchRow('dock.show_labels', '始终显示名称', '在图标旁显示应用名称', d.show_labels)}${switchRow('dock.running_indicator', '运行指示器', '根据 Windows 进程列表标记正在运行的应用', d.running_indicator)}${switchRow('dock.recycle_bin', '显示回收站', '在 Dock 末尾添加系统回收站入口', d.recycle_bin)}</div>`;
-  return `<div class="dock-preview"><div class="dp-bar ${esc(d.theme)}">${icons || '<div class="dp-icon">+</div>'}</div></div>` + section('外观与行为', '修改后立即贴边并更新 Dock 窗口', settings) + section('应用列表', `${d.apps.length} 个应用，可排序、打开或移除`, `<div class="settings-block">${rows}</div>`);
+  const settings = `<div class="settings-block">${switchRow('dock.enabled', '显示 Dock', '关闭后保留应用列表', d.enabled)}${selectRow('dock.position', '屏幕位置', d.position, [['bottom', '底部'], ['top', '顶部'], ['left', '左侧'], ['right', '右侧']])}${selectRow('dock.theme', 'Dock 材质', d.theme, [['glass', '液态玻璃'], ['dark', '深色'], ['light', '白色']])}${rangeRow('dock.icon_size', '图标大小', 32, 64, 2, d.icon_size, 'px')}${rangeRow('dock.spacing', '图标间距', 0, 28, 1, d.spacing ?? 9, 'px')}${rangeRow('dock.magnify', '悬停放大', 1, 2, .05, d.magnify, 'x')}${rangeRow('dock.opacity', '背景不透明度', .3, 1, .05, d.opacity, '%', 100)}${selectRow('dock.hover_anim', '悬停动画', d.hover_anim || 'magnify', [['magnify', '鱼眼放大'], ['bounce', '上浮弹跳'], ['glow', '发光'], ['none', '无']])}${selectRow('dock.click_anim', '点击动画', d.click_anim || 'bounce', [['bounce', '弹跳'], ['pulse', '脉冲'], ['ring', '光环'], ['none', '无']])}${switchRow('dock.idle_anim', '闲置呼吸动画', 'Dock 静止时轻微浮动，保持桌面灵动感', d.idle_anim)}${switchRow('dock.autohide', '自动隐藏', '鼠标离开后收起，靠近后展开', d.autohide)}${switchRow('dock.show_labels', '始终显示名称', '在图标旁显示应用名称', d.show_labels)}${switchRow('dock.running_indicator', '运行指示器', '根据 Windows 进程列表标记正在运行的应用', d.running_indicator)}${switchRow('dock.recycle_bin', '显示回收站', '在 Dock 末尾添加系统回收站入口', d.recycle_bin)}</div>`;
+  const jsBlock = `<div class="settings-block"><div class="row column"><div class="row-title">Dock 自定义 JS 动画与装饰</div><div class="row-sub">代码在 Dock 页面中运行，可操作 bar 与 deco 元素，或通过 api.frame((time, dt) =&gt; {...}) 注册逐帧动画。保存后立即生效。</div><textarea id="dockJs" class="code-editor" spellcheck="false" placeholder="// 例如：api.frame((t) => { bar.style.filter = 'hue-rotate(' + (t * 30) + 'deg)'; });">${esc(d.custom_js || '')}</textarea><div class="button-row"><button class="btn small primary" data-act="dock-js-save">保存并运行</button><button class="btn small" data-act="dock-js-example">填入示例</button><button class="btn small ghost" data-act="dock-js-clear">清空</button></div></div></div>`;
+  return `<div class="dock-preview"><div class="dp-bar ${esc(d.theme)}">${icons || '<div class="dp-icon">+</div>'}</div></div>` + section('外观与行为', '修改后立即贴边并更新 Dock 窗口', settings) + section('自定义 JS 动画', '使用 JavaScript 为 Dock 编写动画和装饰效果', jsBlock) + section('应用列表', `${d.apps.length} 个应用，可排序、打开或移除`, `<div class="settings-block">${rows}</div>`);
 }
 
 function pageWeather() {
@@ -241,18 +342,31 @@ function pageWeather() {
 
 function pageMods() {
   const a = cfg().appearance, m = cfg().mods;
+  const sysInfo = CJX.state.system || {};
+  const win11 = !!sysInfo.win11 || (sysInfo.build || 0) >= 22000;
+  const versionText = `${sysInfo.name || 'Windows'} ${sysInfo.display || ''} (Build ${sysInfo.build || '--'})`.trim();
   const appearance = [
     ['appearance.dark', '深色模式', 'Windows 应用与系统界面深色主题', a.dark], ['appearance.transparency', '透明效果', 'Windows 亚克力与透明效果', a.transparency],
     ['appearance.desktop_icons', '显示桌面图标', '显示或隐藏桌面图标', a.desktop_icons], ['appearance.taskbar_autohide', '任务栏自动隐藏', '鼠标离开后自动收起任务栏', a.taskbar_autohide],
     ['appearance.taskbar_transparent', '任务栏透明', '透明模糊任务栏，部分系统版本可能不支持', a.taskbar_transparent],
   ].map((x) => settingCard(...x)).join('');
-  const mods = [
+  const tint = `<div class="settings-block">
+    ${switchRow('appearance.taskbar_tint', '任务栏底色与透明度', '为任务栏应用自定义底色和透明度（Windows 10 / 11 可用）', a.taskbar_tint)}
+    ${colorRow('appearance.taskbar_color', '任务栏底色', a.taskbar_color)}
+    ${rangeRow('appearance.taskbar_opacity', '任务栏不透明度', 0, 100, 1, a.taskbar_opacity ?? 60, '%')}
+    ${win11 ? switchRow('appearance.start_tint', '开始菜单底色', '为开始菜单应用自定义底色（Windows 11 选项）', a.start_tint) + colorRow('appearance.start_color', '开始菜单底色', a.start_color) + rangeRow('appearance.start_opacity', '开始菜单不透明度', 0, 100, 1, a.start_opacity ?? 70, '%') + switchRow('appearance.notify_tint', '通知中心底色', '为通知中心 / 控制中心应用自定义底色（Windows 11 选项）', a.notify_tint) + colorRow('appearance.notify_color', '通知中心底色', a.notify_color) + rangeRow('appearance.notify_opacity', '通知中心不透明度', 0, 100, 1, a.notify_opacity ?? 70, '%') : `<div class="row"><div class="row-main"><div class="row-title">开始菜单与通知中心着色</div><div class="row-sub">当前系统为 ${esc(versionText)}，开始菜单 / 通知中心着色选项仅在 Windows 11 下提供；任务栏底色与透明效果仍可使用。</div></div></div>`}
+  </div>`;
+  const modList = [
     ['mods.file_extensions', '显示文件扩展名', '在资源管理器中显示完整文件名', m.file_extensions], ['mods.hidden_files', '显示隐藏文件', '显示当前用户可见的隐藏项目，不显示受保护系统文件', m.hidden_files],
-    ['mods.classic_menu', 'Windows 11 经典右键菜单', '恢复完整右键菜单；关闭后删除对应注册表项', m.classic_menu], ['mods.taskbar_left', '任务栏靠左对齐', 'Windows 11 任务栏图标左对齐；关闭后居中', m.taskbar_left],
-    ['mods.disable_search', '关闭搜索框联网建议', '写入当前用户搜索建议策略，减少联网内容', m.disable_search], ['mods.disable_widgets', '隐藏任务栏小组件', '关闭任务栏小组件按钮', m.disable_widgets],
+    ...(win11 ? [
+      ['mods.classic_menu', 'Windows 11 经典右键菜单', '恢复完整右键菜单；关闭后删除对应注册表项', m.classic_menu], ['mods.taskbar_left', '任务栏靠左对齐', 'Windows 11 任务栏图标左对齐；关闭后居中', m.taskbar_left],
+      ['mods.disable_widgets', '隐藏任务栏小组件', '关闭任务栏小组件按钮', m.disable_widgets],
+    ] : []),
+    ['mods.disable_search', '关闭搜索框联网建议', '写入当前用户搜索建议策略，减少联网内容', m.disable_search],
     ['mods.fast_menu', '加快菜单显示', '将菜单等待时间设为 80ms；默认恢复 400ms', m.fast_menu], ['mods.snap_assist', '窗口贴靠与 Snap 辅助', '保留 Windows 窗口贴靠功能，关闭可禁用', m.snap_assist],
-  ].map((x) => settingCard(...x)).join('');
-  return section('系统外观', '直接同步到当前 Windows 用户', `<div class="settings-grid">${appearance}</div>`) + section('系统增强模组', '所有项目均可恢复，不需要管理员权限，不进行进程注入', `<div class="settings-grid">${mods}</div>`) + '<div class="notice">部分资源管理器与任务栏设置需要重启资源管理器或重新登录后生效。右上角“重启资源管理器”会关闭并重新打开 Explorer 窗口，请先保存正在进行的文件操作。</div>';
+  ];
+  const mods = modList.map((x) => settingCard(...x)).join('');
+  return section('系统外观', `直接同步到当前 Windows 用户 · 当前系统：${versionText}`, `<div class="settings-grid">${appearance}</div>` + tint) + section('系统增强模组', '所有项目均可恢复，不需要管理员权限，不进行进程注入；可用选项随 Windows 版本变化', `<div class="settings-grid">${mods}</div>`) + '<div class="notice">开始菜单与通知中心底色通过系统窗口合成与强调色尽力实现，部分 Windows 版本可能仅对任务栏生效；修改后若未立即变化，可点击右上角“重启资源管理器”或重新登录。重启资源管理器会关闭并重新打开 Explorer 窗口，请先保存正在进行的文件操作。</div>';
 }
 
 function pageCursor() {
@@ -260,9 +374,13 @@ function pageCursor() {
   const cards = CURSORS.map((s) => `<div class="cursor-card ${c.scheme === s.id ? 'on' : ''}"><div class="cursor-preview"><canvas width="64" height="64" data-cursor-kind="Arrow" data-scheme="${s.id}"></canvas></div><div class="cursor-name">${s.name}</div><div class="cursor-desc">${s.desc}</div><button class="btn small ${c.scheme === s.id ? 'ghost' : 'primary'}" data-act="cursor-scheme" data-scheme="${s.id}">${c.scheme === s.id ? '已应用' : '应用完整方案'}</button></div>`).join('');
   const img = CJX.state.cursorImage;
   const custom = `<div class="custom-cursor"><div class="custom-preview" id="customPreview">${img ? `<img src="${img}"><span class="hotspot" id="hotspotDot"></span>` : '<div class="empty">选择透明 PNG 图片<br>点击图片设置热点</div>'}</div><div class="custom-copy"><div class="hint">热点是光标实际点击的位置。图片方案会替换“正常选择”和“链接选择”，原始指针设置会保存并可恢复。</div><div class="button-row"><button class="btn primary" data-act="cursor-pick">选择图片</button><button class="btn" data-act="cursor-apply-custom" ${img ? '' : 'disabled'}>生成并应用</button></div></div></div>`;
+  const videoUrl = CJX.state.cursorVideoUrl;
+  const video = `<div class="custom-cursor"><div class="custom-preview video-preview" id="videoPreview">${videoUrl ? `<video src="${videoUrl}" muted playsinline preload="auto"></video><span class="hotspot" id="hotspotDotVideo"></span>` : '<div class="empty">选择 MP4 / WebM 视频<br>点击预览设置热点</div>'}</div><div class="custom-copy"><div class="hint">从视频中提取多帧并合成为 Windows 动画光标（.ani）。${CJX.state.cursorVideoName ? `当前素材：${esc(CJX.state.cursorVideoName)}` : '支持 MP4、WebM、MOV 等常见格式。'}</div><div class="button-row"><button class="btn primary" data-act="cursor-pick-video">选择视频</button><button class="btn" id="videoApplyBtn" data-act="cursor-video-apply" ${videoUrl ? '' : 'disabled'}>生成并应用动画光标</button></div><div class="hint" id="videoStatus"></div></div></div>`;
   const imported = c.scheme === 'imported' ? `<div class="success-box">当前使用导入指针：${esc(c.imported_file)}</div>` : '';
+  const videoActive = c.scheme === 'video' ? `<div class="success-box">当前使用视频动画指针：${esc(c.imported_file)}</div>` : '';
+  const feedback = `<div class="settings-block">${switchRow('cursor.click_feedback', '点击反馈动画', '点击鼠标时在指针位置播放反馈动画（独立透明窗口，不拦截点击）', c.click_feedback)}${selectRow('cursor.click_style', '反馈样式', c.click_style || 'ripple', [['ripple', '水波涟漪'], ['glow', '柔光扩散'], ['ring', '光环']])}${colorRow('cursor.click_color', '反馈颜色', c.click_color || '#70a5ff')}</div>`;
   const options = `<div class="settings-block">${rangeRow('cursor.base_size', '指针基准大小', 16, 64, 1, c.base_size, 'px')}${switchRow('cursor.trails', '鼠标轨迹', '使用 Windows 原生短轨迹；互动页另有桌面光绘效果', c.trails)}${switchRow('cursor.shadow', '指针阴影', '开启 Windows 指针阴影', c.shadow)}${switchRow('cursor.precision', '提高指针精确度', 'Windows 原生指针加速选项', c.precision)}</div>`;
-  return section('完整指针方案', '生成并应用 17 类 Windows 指针', `<div class="cursor-grid">${cards}</div>`) + section('导入 Windows 指针', '支持 CUR 静态指针与 ANI 动画指针，应用到正常选择和链接选择', `<button class="btn primary" data-act="cursor-import">选择 CUR / ANI 文件</button>${imported}`) + section('从图片生成', '支持 PNG、JPG、WebP 与 BMP', `<div class="card padded">${custom}</div>`) + section('系统指针选项', '仅影响当前用户，可随时恢复默认指针', options);
+  return section('完整指针方案', '生成并应用 17 类 Windows 指针', `<div class="cursor-grid">${cards}</div>`) + section('导入 Windows 指针', '支持 CUR 静态指针与 ANI 动画指针，应用到正常选择和链接选择', `<button class="btn primary" data-act="cursor-import">选择 CUR / ANI 文件</button>${imported}`) + section('从图片生成', '支持 PNG、JPG、WebP 与 BMP', `<div class="card padded">${custom}</div>`) + section('从视频生成动画光标', '提取视频帧并合成为 .ani 动画光标，可设置热点', `<div class="card padded">${video}</div>${videoActive}`) + section('点击反馈动画', '在指针位置显示水波、柔光或光环反馈', feedback) + section('系统指针选项', '仅影响当前用户，可随时恢复默认指针', options);
 }
 
 function pageMonitor() {
@@ -282,8 +400,20 @@ function pageSettings() {
   const st = CJX.state;
   const general = `<div class="settings-block">${switchRow('general.autostart', '开机自动启动', '登录 Windows 后在后台运行，保持壁纸与 Dock', st.config.general.autostart || st.isAutostart)}<div class="row"><div class="row-main"><div class="row-title">数据目录</div><div class="row-sub">${esc(st.dataDir)}</div></div><button class="btn small" data-act="open-data">打开文件夹</button></div></div>`;
   const themes = `<div class="settings-block"><div class="row"><div class="row-main"><div class="row-title">导出 / 导入主题包</div><div class="row-sub">.cjxtheme 仅包含配置，不包含图片、音乐或其他本地文件</div></div><button class="btn small" data-act="theme-export">导出</button><button class="btn small" data-act="theme-import">导入</button></div><div class="row"><div class="row-main"><div class="row-title">恢复默认设置</div><div class="row-sub">重置壁纸、效果、组件、Dock 与系统模组，保留开机启动选项</div></div><button class="btn small danger" data-act="reset">恢复默认</button></div></div>`;
-  const about = `<div class="about-card"><div class="about-logo">CJX</div><div class="about-copy"><div class="about-name">CJX desktop <span class="mini-tag">v${st.version}</span></div><div class="about-desc">作者：陈俊熹<br>动态壁纸、真实天气、桌面组件、互动效果、Dock、系统模组与指针管理。<br>天气启用时仅联网获取位置和气象数据，其余个人内容保存在本机。</div></div><div class="about-actions"><button class="btn small" data-act="show-license">用户协议</button><button class="btn small ghost" data-act="quit">退出应用</button></div></div>`;
-  return section('常规', '程序配置与数据保存在当前用户目录', general) + section('主题包', '备份或迁移桌面配置', themes) + section('关于', 'CJX desktop 1.2.1', about);
+  const about = `<div class="about-card"><div class="about-logo">CJX</div><div class="about-copy"><div class="about-name">CJX desktop <span class="mini-tag">v${st.version}</span></div><div class="about-desc">作者：陈俊熹<br>动态场景与壁纸、真实天气、桌面组件、互动效果、Dock、系统模组、指针管理与点击反馈。<br>天气启用时仅联网获取位置和气象数据，其余个人内容保存在本机。</div></div><div class="about-actions"><button class="btn small" data-act="show-license">用户协议</button><button class="btn small ghost" data-act="quit">退出应用</button></div></div>`;
+  const sysInfo = st.system || {};
+  const requirements = `<div class="req-grid">
+    <div class="req-card"><div class="req-title">最低配置</div><ul><li>系统：Windows 10 22H2 64 位</li><li>CPU：i3-8100 或同级别</li><li>内存：8 GB</li><li>显卡：UHD 630 同级别，支持 DirectX 11（feature level 11_0）</li><li>DirectX：11</li><li>磁盘：至少 1 GB 空闲；自行放置视频 / 壁纸需额外空间</li><li>网络：Steam、创意工坊需要联网</li></ul></div>
+    <div class="req-card"><div class="req-title">推荐配置</div><ul><li>系统：Windows 11 64 位</li><li>CPU：i5-10400 / R5 3600 同级</li><li>内存：16 GB</li><li>显卡：GTX1650 / RX6400 同级</li><li>磁盘：预留 2 GB</li></ul></div>
+  </div>
+  <div class="settings-block" style="margin-top:10px"><div class="row"><div class="row-main"><div class="row-title">当前系统</div><div class="row-sub">${esc((sysInfo.name || 'Windows') + ' ' + (sysInfo.display || '') + '（Build ' + (sysInfo.build || '--') + '）')} · CPU：${esc(sysInfo.cpu || '未知')} · 内存：${Math.round(Number(sysInfo.ram_gb || 0))} GB</div></div></div></div>`;
+  const materials = `<div class="settings-block">
+    <div class="row"><div class="row-main"><div class="row-title">壁纸底材</div><div class="row-sub">图片、视频文件（常规图片、视频格式），可在“动态壁纸”或“场景工坊”导入</div></div></div>
+    <div class="row"><div class="row-main"><div class="row-title">光标素材</div><div class="row-sub">.cur、.ani，或者图片 / 视频；可设置热点、点击反馈动画并导出光标包</div></div></div>
+    <div class="row"><div class="row-main"><div class="row-title">自定义特效</div><div class="row-sub">支持 HLSL、C++ 编写效果（保存并检查语法）；Dock 动画与装饰使用 JS</div></div></div>
+    <div class="row"><div class="row-main"><div class="row-title">导出保存</div><div class="row-sub">软件自有场景文件（.cjxscene）保存整套美化工程，光标包（.cjxpack）保存光标素材</div></div></div>
+  </div>`;
+  return section('常规', '程序配置与数据保存在当前用户目录', general) + section('主题包', '备份或迁移桌面配置', themes) + section('硬件与系统要求', '最低与推荐配置，运行前请确认系统满足要求', requirements) + section('素材文件要求', '自行准备的美化资源', materials) + section('关于', `CJX desktop ${st.version} · 作者：陈俊熹`, about);
 }
 
 function afterRender() {
@@ -354,7 +484,7 @@ function drawCursor(canvas, kind, theme) {
   }
   ctx.restore();
 }
-function paintHotspot() { const dot = $('#hotspotDot'); if (dot) { dot.style.left = CJX.cursorHotspot.x * 100 + '%'; dot.style.top = CJX.cursorHotspot.y * 100 + '%'; } }
+function paintHotspot() { document.querySelectorAll('#hotspotDot, #hotspotDotVideo, .hotspot').forEach((dot) => { dot.style.left = CJX.cursorHotspot.x * 100 + '%'; dot.style.top = CJX.cursorHotspot.y * 100 + '%'; }); }
 function cursorData(id) {
   const scheme = CURSORS.find((s) => s.id === id); if (!scheme) return null;
   const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 64;
@@ -398,7 +528,50 @@ document.addEventListener('click', (e) => {
     case 'cursor-scheme': { const data = cursorData(el.dataset.scheme); if (data) CJX.send('cursor_apply', { scheme: el.dataset.scheme, images: data.images, hotspots: data.hotspots }); break; }
     case 'cursor-pick': CJX.send('cursor_pick_image'); break;
     case 'cursor-apply-custom': CJX.send('cursor_apply_custom', { x: CJX.cursorHotspot.x, y: CJX.cursorHotspot.y }); break;
+    case 'cursor-pick-video': CJX.send('cursor_pick_video'); break;
+    case 'cursor-video-apply': applyVideoCursor(); break;
+    case 'cursor-export-pack': CJX.send('cursor_export_pack'); break;
     case 'cursor-restore': CJX.send('cursor_restore'); break;
+    case 'scene-save': askText('保存场景', '输入场景名称', (cfg().scene && cfg().scene.name) || '我的场景', (name) => CJX.send('scene_save', { name })); break;
+    case 'scene-load': CJX.send('scene_load', { file: el.dataset.file }); break;
+    case 'scene-del': if (confirm('确定删除这个场景吗？')) CJX.send('scene_delete', { file: el.dataset.file }); break;
+    case 'scene-export': CJX.send('scene_export'); break;
+    case 'scene-import': CJX.send('scene_import'); break;
+    case 'scene-layer-add': CJX.send('scene_layer_add', { kind: el.dataset.kind }); break;
+    case 'scene-layer-pick': CJX.send('scene_layer_pick', { index: Number(el.dataset.index) }); break;
+    case 'scene-layer-move': CJX.send('scene_layer_move', { index: Number(el.dataset.index), dir: Number(el.dataset.dir) }); break;
+    case 'scene-layer-remove': CJX.send('scene_layer_remove', { index: Number(el.dataset.index) }); break;
+    case 'custom-effect-add': CJX.send('custom_effect_add', { lang: el.dataset.lang }); break;
+    case 'custom-effect-save': {
+      const i = Number(el.dataset.index);
+      const name = ($('#ceName' + i) || {}).value || '';
+      const lang = ($('#ceLang' + i) || {}).value || 'js';
+      const code = ($('#ceCode' + i) || {}).value || '';
+      if (lang === 'js') {
+        try { new Function('ctx', 'W', 'H', 'now', 'dt', 'level', 'audio', 'mouse', 'api', '"use strict";\n' + code); }
+        catch (err) { CJX.toast('JS 语法错误：' + (err.message || err)); break; }
+      }
+      CJX.send('custom_effect_save', { index: i, name, lang, code });
+      break;
+    }
+    case 'custom-effect-check': {
+      const i = Number(el.dataset.index);
+      const name = ($('#ceName' + i) || {}).value || '';
+      const lang = ($('#ceLang' + i) || {}).value || 'js';
+      const code = ($('#ceCode' + i) || {}).value || '';
+      if (lang === 'js') {
+        try { new Function('ctx', 'W', 'H', 'now', 'dt', 'level', 'audio', 'mouse', 'api', '"use strict";\n' + code); }
+        catch (err) { CJX.toast('JS 语法错误：' + (err.message || err)); break; }
+      }
+      CJX.send('custom_effect_save', { index: i, name, lang, code });
+      CJX.send('custom_effect_check', { index: i });
+      CJX.toast(lang === 'hlsl' ? '正在调用 D3DCompile 检查 HLSL' : lang === 'cpp' ? '正在检查 C++ 语法' : 'JS 效果语法正确，已保存');
+      break;
+    }
+    case 'custom-effect-del': if (confirm('确定删除这个自定义特效吗？')) CJX.send('custom_effect_delete', { index: Number(el.dataset.index) }); break;
+    case 'dock-js-save': { const ta = $('#dockJs'); if (ta) { CJX.send('set', { path: 'dock.custom_js', value: ta.value }); CJX.toast('Dock 自定义 JS 已保存'); } break; }
+    case 'dock-js-example': { const ta = $('#dockJs'); if (ta) ta.value = DOCK_JS_EXAMPLE; CJX.send('set', { path: 'dock.custom_js', value: DOCK_JS_EXAMPLE }); CJX.toast('已填入示例并保存'); break; }
+    case 'dock-js-clear': { const ta = $('#dockJs'); if (ta) ta.value = ''; CJX.send('set', { path: 'dock.custom_js', value: '' }); CJX.toast('已清空 Dock 自定义 JS'); break; }
     case 'theme-export': CJX.send('theme_export'); break;
     case 'theme-import': CJX.send('theme_import'); break;
     case 'open-data': CJX.send('open_data_dir'); break;
@@ -417,6 +590,12 @@ document.addEventListener('change', (e) => {
   else if (act === 'effect-opt') {
     const value = el.dataset.key === 'color' ? el.value : Number(el.value);
     CJX.send('effect_opt', { effect: el.dataset.effect, key: el.dataset.key, value });
+  } else if (act === 'scene-layer') {
+    const index = Number(el.dataset.index), key = el.dataset.key;
+    const value = el.type === 'checkbox' ? el.checked : el.dataset.number ? Number(el.value) : el.value;
+    CJX.send('scene_layer_update', { index, key, value });
+  } else if (act === 'custom-effect-toggle') {
+    CJX.send('custom_effect_toggle', { index: Number(el.dataset.index) });
   }
 });
 document.addEventListener('input', (e) => {
@@ -430,11 +609,76 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'weatherQuery') { e.preventDefault(); const btn = document.querySelector('[data-act="weather-search"]'); if (btn) btn.click(); }
 });
 document.addEventListener('mousedown', (e) => {
-  const preview = e.target.closest('#customPreview'); if (!preview || !CJX.state || !CJX.state.cursorImage) return;
-  const r = preview.getBoundingClientRect();
+  const preview = e.target.closest('#customPreview, #videoPreview');
+  if (!preview || !CJX.state || (!CJX.state.cursorImage && !CJX.state.cursorVideoUrl)) return;
+  const pr = preview.getBoundingClientRect();
+  const media = preview.querySelector('img, video');
+  let r = pr;
+  if (media) {
+    const nw = media.videoWidth || media.naturalWidth || pr.width, nh = media.videoHeight || media.naturalHeight || pr.height;
+    const scale = Math.min(pr.width / nw, pr.height / nh), w = nw * scale, h = nh * scale;
+    r = { left: pr.left + (pr.width - w) / 2, top: pr.top + (pr.height - h) / 2, width: w, height: h };
+  }
   CJX.cursorHotspot = { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
   paintHotspot();
 });
+function seekVideo(v, t) {
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = () => { if (finished) return; finished = true; v.removeEventListener('seeked', finish); clearTimeout(timer); resolve(); };
+    const timer = setTimeout(finish, 1500);
+    v.addEventListener('seeked', finish);
+    try { v.currentTime = t; } catch (_) { finish(); }
+  });
+}
+function captureVideoFrames(url, count) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    v.src = url; v.muted = true; v.playsInline = true; v.preload = 'auto';
+    let done = false;
+    const fail = (msg) => { if (done) return; done = true; reject(new Error(msg || '视频读取失败')); };
+    v.onerror = () => fail('无法解码该视频，请尝试 MP4 / WebM');
+    v.onloadedmetadata = async () => {
+      try {
+        const rawDur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 2;
+        const dur = Math.min(Math.max(rawDur, 0.2), 4);
+        const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        const frames = [];
+        for (let i = 0; i < count; i++) {
+          const t = Math.min(Math.max(0.02, dur * i / count), Math.max(0.02, rawDur - 0.03));
+          await seekVideo(v, t);
+          ctx.clearRect(0, 0, 64, 64);
+          const vw = v.videoWidth || 64, vh = v.videoHeight || 64;
+          const scale = Math.min(64 / vw, 64 / vh), dw = vw * scale, dh = vh * scale;
+          ctx.drawImage(v, (64 - dw) / 2, (64 - dh) / 2, dw, dh);
+          frames.push(canvas.toDataURL('image/png'));
+        }
+        if (!done) { done = true; resolve(frames); }
+      } catch (err) { fail(err && err.message ? err.message : String(err)); }
+    };
+    v.load();
+  });
+}
+async function applyVideoCursor() {
+  const url = CJX.state && CJX.state.cursorVideoUrl;
+  if (!url) { CJX.toast('请先选择视频'); return; }
+  const btn = $('#videoApplyBtn'), status = $('#videoStatus');
+  if (btn) { btn.disabled = true; btn.textContent = '正在提取视频帧...'; }
+  if (status) status.textContent = '正在读取视频并提取 12 帧，请稍候...';
+  try {
+    const frames = await captureVideoFrames(url, 12);
+    CJX.send('cursor_apply_video', { frames, x: CJX.cursorHotspot.x, y: CJX.cursorHotspot.y });
+    CJX.toast('已提取 ' + frames.length + ' 帧，正在生成动画光标');
+    if (status) status.textContent = '已发送 ' + frames.length + ' 帧，正在生成 .ani 并应用。';
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    CJX.toast('视频帧提取失败：' + msg);
+    if (status) status.textContent = '视频帧提取失败：' + msg;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '生成并应用动画光标'; }
+  }
+}
 function askText(title, desc, value, callback) {
   $('#modalTitle').textContent = title;
   $('#modalBody').innerHTML = `<p>${desc}</p><input type="text" id="modalInput" value="${esc(value)}">`;

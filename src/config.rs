@@ -208,6 +208,11 @@ pub struct DockCfg {
     pub show_labels: bool,
     pub running_indicator: bool,
     pub recycle_bin: bool,
+    pub spacing: u32,
+    pub hover_anim: String,
+    pub click_anim: String,
+    pub idle_anim: bool,
+    pub custom_js: String,
     pub apps: Vec<DockApp>,
 }
 
@@ -224,6 +229,11 @@ impl Default for DockCfg {
             show_labels: false,
             running_indicator: true,
             recycle_bin: false,
+            spacing: 9,
+            hover_anim: "magnify".into(),
+            click_anim: "bounce".into(),
+            idle_anim: false,
+            custom_js: String::new(),
             apps: Vec::new(),
         }
     }
@@ -239,6 +249,9 @@ pub struct CursorCfg {
     pub shadow: bool,
     pub precision: bool,
     pub imported_file: String,
+    pub click_feedback: bool,
+    pub click_style: String,
+    pub click_color: String,
 }
 
 impl Default for CursorCfg {
@@ -251,17 +264,128 @@ impl Default for CursorCfg {
             shadow: true,
             precision: true,
             imported_file: String::new(),
+            click_feedback: false,
+            click_style: "ripple".into(),
+            click_color: "#70a5ff".into(),
         }
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
 pub struct AppearanceCfg {
     pub dark: bool,
     pub transparency: bool,
     pub desktop_icons: bool,
     pub taskbar_autohide: bool,
     pub taskbar_transparent: bool,
+    pub taskbar_tint: bool,
+    pub taskbar_color: String,
+    pub taskbar_opacity: f32,
+    pub start_tint: bool,
+    pub start_color: String,
+    pub start_opacity: f32,
+    pub notify_tint: bool,
+    pub notify_color: String,
+    pub notify_opacity: f32,
+}
+
+impl Default for AppearanceCfg {
+    fn default() -> Self {
+        Self {
+            dark: true,
+            transparency: true,
+            desktop_icons: true,
+            taskbar_autohide: false,
+            taskbar_transparent: false,
+            taskbar_tint: false,
+            taskbar_color: "#0b0b10".into(),
+            taskbar_opacity: 60.0,
+            start_tint: false,
+            start_color: "#0b0b10".into(),
+            start_opacity: 70.0,
+            notify_tint: false,
+            notify_color: "#0b0b10".into(),
+            notify_opacity: 70.0,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
+pub struct SceneLayer {
+    pub name: String,
+    pub kind: String,
+    pub value: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub opacity: f32,
+    pub rotation: f32,
+    pub blend: String,
+    pub mask: String,
+    pub visible: bool,
+    pub count: u32,
+    pub speed: f32,
+    pub size: f32,
+    pub color: String,
+}
+
+impl Default for SceneLayer {
+    fn default() -> Self {
+        Self {
+            name: "图层".into(),
+            kind: "image".into(),
+            value: String::new(),
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+            opacity: 1.0,
+            rotation: 0.0,
+            blend: "normal".into(),
+            mask: "none".into(),
+            visible: true,
+            count: 60,
+            speed: 1.0,
+            size: 1.0,
+            color: "#ffffff".into(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(default)]
+pub struct SceneMask {
+    pub kind: String,
+    pub feather: f32,
+    pub angle: f32,
+    pub radius: f32,
+}
+
+impl Default for SceneMask {
+    fn default() -> Self {
+        Self { kind: "none".into(), feather: 45.0, angle: 180.0, radius: 18.0 }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+pub struct CustomEffect {
+    pub name: String,
+    pub lang: String,
+    pub code: String,
+    pub enabled: bool,
+    pub check: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[serde(default)]
+pub struct SceneCfg {
+    pub name: String,
+    pub layers: Vec<SceneLayer>,
+    pub mask: SceneMask,
+    pub custom_effects: Vec<CustomEffect>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -347,6 +471,7 @@ pub struct Config {
     pub weather: WeatherCfg,
     pub general: GeneralCfg,
     pub presets: Vec<EffectPreset>,
+    pub scene: SceneCfg,
 }
 
 impl Default for Config {
@@ -359,17 +484,12 @@ impl Default for Config {
             music: MusicCfg::default(),
             dock: DockCfg::default(),
             cursor: CursorCfg::default(),
-            appearance: AppearanceCfg {
-                dark: true,
-                transparency: true,
-                desktop_icons: true,
-                taskbar_autohide: false,
-                taskbar_transparent: false,
-            },
+            appearance: AppearanceCfg::default(),
             mods: ModsCfg::default(),
             weather: WeatherCfg::default(),
             general: GeneralCfg::default(),
             presets: Vec::new(),
+            scene: SceneCfg::default(),
         }
     }
 }
@@ -411,6 +531,61 @@ impl Config {
 
     pub fn effect_opt(&self, id: &str) -> EffectOpt {
         self.effects.opts.get(id).cloned().unwrap_or_else(|| default_effect_opt(id))
+    }
+}
+
+/// 可导出、可再次导入的场景文件（保存整套美化工程）
+#[derive(Clone, Serialize, Deserialize, Debug, Default)]
+#[serde(default)]
+pub struct SceneFile {
+    pub format: String,
+    pub version: String,
+    pub name: String,
+    pub wallpaper: WallpaperCfg,
+    pub effects: EffectsCfg,
+    pub cards: CardsCfg,
+    pub music: MusicCfg,
+    pub dock: DockCfg,
+    pub cursor: CursorCfg,
+    pub appearance: AppearanceCfg,
+    pub mods: ModsCfg,
+    pub weather: WeatherCfg,
+    pub presets: Vec<EffectPreset>,
+    pub scene: SceneCfg,
+}
+
+impl SceneFile {
+    pub fn from_config(cfg: &Config, name: &str) -> Self {
+        Self {
+            format: "cjx-scene".into(),
+            version: crate::VERSION.into(),
+            name: name.to_string(),
+            wallpaper: cfg.wallpaper.clone(),
+            effects: cfg.effects.clone(),
+            cards: cfg.cards.clone(),
+            music: cfg.music.clone(),
+            dock: cfg.dock.clone(),
+            cursor: cfg.cursor.clone(),
+            appearance: cfg.appearance.clone(),
+            mods: cfg.mods.clone(),
+            weather: cfg.weather.clone(),
+            presets: cfg.presets.clone(),
+            scene: cfg.scene.clone(),
+        }
+    }
+
+    pub fn apply_to(self, cfg: &mut Config) {
+        cfg.wallpaper = self.wallpaper;
+        cfg.effects = self.effects;
+        cfg.cards = self.cards;
+        cfg.music = self.music;
+        cfg.dock = self.dock;
+        cfg.cursor = self.cursor;
+        cfg.appearance = self.appearance;
+        cfg.mods = self.mods;
+        cfg.weather = self.weather;
+        cfg.presets = self.presets;
+        cfg.scene = self.scene;
     }
 }
 

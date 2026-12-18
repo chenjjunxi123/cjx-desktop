@@ -1,4 +1,4 @@
-const D = { state: null, cfg: null, menuIndex: -1 };
+const D = { state: null, cfg: null, menuIndex: -1, frames: [] };
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function send(action, extra) { try { window.ipc.postMessage(JSON.stringify(Object.assign({ action }, extra || {}))); } catch (_) {} }
@@ -21,12 +21,15 @@ function render() {
   const d = D.cfg;
   document.body.dataset.pos = d.position || 'bottom';
   document.body.dataset.theme = d.theme || 'glass';
+  document.body.dataset.hover = d.hover_anim || 'magnify';
+  document.body.dataset.click = d.click_anim || 'bounce';
   document.body.classList.toggle('autohide', !!d.autohide);
   document.body.classList.toggle('show-labels', !!d.show_labels);
+  document.body.classList.toggle('idle', !!d.idle_anim);
   const bar = $('#bar');
   bar.style.setProperty('--icon', (d.icon_size || 46) + 'px');
   bar.style.setProperty('--opacity', Number(d.opacity ?? .82));
-  bar.style.gap = Math.max(6, Math.round((d.icon_size || 46) * .2)) + 'px';
+  bar.style.gap = Math.max(0, d.spacing ?? 9) + 'px';
   const running = D.state.dockRunning || [];
   let html = (d.apps || []).map((a, i) => `
     <div class="item ${d.running_indicator && running[i] ? 'running' : ''}" data-index="${i}" data-name="${esc(a.name)}">
@@ -35,7 +38,33 @@ function render() {
     </div>`).join('');
   if (d.recycle_bin) html += `<div class="item recycle" data-special="recycle" data-name="回收站"><div class="icon-box">回</div><span class="item-label">回收站</span></div>`;
   bar.innerHTML = html || '<div class="item empty" data-name="添加应用"><div class="icon-box">+</div></div>';
+  applyCustomJs();
 }
+function applyCustomJs() {
+  D.frames = [];
+  const deco = $('#deco'); if (deco) deco.innerHTML = '';
+  const code = ((D.cfg && D.cfg.custom_js) || '').trim();
+  if (!code) return;
+  const bar = $('#bar');
+  const api = {
+    bar, deco, body: document.body, cfg: D.cfg,
+    iconSize: D.cfg.icon_size || 46, position: D.cfg.position || 'bottom',
+    items: () => [...document.querySelectorAll('#bar .item')],
+    frame: (fn) => { if (typeof fn === 'function') D.frames.push(fn); },
+    setVar: (k, v) => bar.style.setProperty(k, v),
+  };
+  try { new Function('api', 'bar', 'deco', '"use strict";\n' + code)(api, bar, deco); }
+  catch (err) { console.warn('Dock 自定义 JS 执行失败', err); }
+}
+let lastTick = performance.now();
+function tick(now) {
+  const dt = Math.min(.05, (now - lastTick) / 1000); lastTick = now;
+  if (D.cfg && D.frames.length) {
+    for (const fn of D.frames) { try { fn(now / 1000, dt, D.cfg); } catch (err) { console.warn('Dock 自定义动画失败', err); } }
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
 function showTip(el) {
   if (!el || !el.dataset.name || document.body.classList.contains('show-labels')) return;
   const tip = $('#tip'), r = el.getBoundingClientRect(), pos = document.body.dataset.pos;
@@ -51,19 +80,45 @@ function hideTip() { $('#tip').classList.remove('show'); }
 $('#bar').addEventListener('mousemove', (e) => {
   const d = D.cfg; if (!d) return;
   const items = [...$('#bar').querySelectorAll('.item')], base = d.icon_size || 46, magnify = Number(d.magnify ?? 1.5);
+  const mode = d.hover_anim || 'magnify';
   const horizontal = ['bottom', 'top'].includes(d.position), cursor = horizontal ? e.clientX : e.clientY;
+  let hovered = null;
   items.forEach((el) => {
-    const r = el.getBoundingClientRect(), center = horizontal ? r.left + r.width / 2 : r.top + r.height / 2;
-    const t = Math.max(0, 1 - Math.abs(cursor - center) / (base * 2.4));
-    el.style.transform = `scale(${(1 + (magnify - 1) * Math.pow(t, 1.5)).toFixed(3)})`;
-    el.style.zIndex = String(1 + Math.round(t * 10));
+    const r = el.getBoundingClientRect();
+    const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (over) hovered = el;
+    if (mode === 'magnify') {
+      const center = horizontal ? r.left + r.width / 2 : r.top + r.height / 2;
+      const t = Math.max(0, 1 - Math.abs(cursor - center) / (base * 2.4));
+      el.style.transform = `scale(${(1 + (magnify - 1) * Math.pow(t, 1.5)).toFixed(3)})`;
+      el.style.zIndex = String(1 + Math.round(t * 10));
+    } else if (mode === 'bounce') {
+      el.style.transform = over ? 'translateY(-10px) scale(1.14)' : '';
+      el.style.zIndex = over ? '10' : '';
+    } else if (mode === 'glow') {
+      el.style.transform = over ? 'scale(1.08)' : '';
+      el.classList.toggle('hover-glow', over);
+      el.style.zIndex = over ? '10' : '';
+    } else {
+      el.style.transform = ''; el.style.zIndex = ''; el.classList.remove('hover-glow');
+    }
   });
-  const hovered = items.find((el) => { const r = el.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
   if (hovered) showTip(hovered); else hideTip();
 });
-$('#bar').addEventListener('mouseleave', () => { $('#bar').querySelectorAll('.item').forEach((el) => el.style.transform = ''); hideTip(); });
+$('#bar').addEventListener('mouseleave', () => {
+  $('#bar').querySelectorAll('.item').forEach((el) => { el.style.transform = ''; el.style.zIndex = ''; el.classList.remove('hover-glow'); });
+  hideTip();
+});
 $('#bar').addEventListener('click', (e) => {
   const item = e.target.closest('.item'); if (!item) return;
+  const mode = (D.cfg && D.cfg.click_anim) || 'bounce';
+  if (mode !== 'none') {
+    const cls = mode === 'pulse' ? 'click-pulse' : mode === 'ring' ? 'click-ring' : 'click-bounce';
+    item.classList.remove('click-bounce', 'click-pulse', 'click-ring');
+    void item.offsetWidth;
+    item.classList.add(cls);
+    setTimeout(() => item.classList.remove(cls), 480);
+  }
   if (item.dataset.special === 'recycle') return send('dock_recycle');
   if (item.classList.contains('empty')) return send('open_main', { page: 'dock' });
   const index = Number(item.dataset.index); if (!Number.isNaN(index)) send('dock_launch', { index });

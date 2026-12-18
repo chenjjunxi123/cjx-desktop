@@ -1,6 +1,6 @@
 ﻿[package]
 name = "cjx-desktop"
-version = "1.2.1"
+version = "1.2.2"
 edition = "2021"
 description = "CJX desktop - 免费桌面美化工具"
 authors = ["陈俊熹"]

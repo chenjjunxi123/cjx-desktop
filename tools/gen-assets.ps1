@@ -319,7 +319,7 @@ $g.DrawString("CJX", $nameFont, $white, (New-Object System.Drawing.RectangleF 22
 $g.DrawString("DESKTOP", $wordFont, $gray, (New-Object System.Drawing.RectangleF 22, 180, 130, 22), $left)
 $g.DrawString("桌面美化，简单干净", $subFont, $dim, (New-Object System.Drawing.RectangleF 22, 214, 130, 18), $left)
 $g.DrawString("真实天气 · 本地渲染", $subFont, $dim, (New-Object System.Drawing.RectangleF 22, 232, 130, 18), $left)
-$g.DrawString("v1.2.1", $verFont, $dim, (New-Object System.Drawing.RectangleF 22, 280, 130, 16), $left)
+$g.DrawString("v1.2.2", $verFont, $dim, (New-Object System.Drawing.RectangleF 22, 280, 130, 16), $left)
 $g.Dispose()
 $wiz.Bitmap.Save((Join-Path $installerImages "wizard.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
 $wiz.Bitmap.Dispose()

@@ -5,6 +5,9 @@ body { font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; col
 #wallpaper .wp-img.show { opacity: 1; }
 #wallpaper video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .55s; }
 #wallpaper video.show { opacity: 1; }
+#sceneLayers { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.scene-layer { position: absolute; transform-origin: center; background-size: cover; background-position: center; background-repeat: no-repeat; overflow: hidden; }
+.scene-layer video { position: static; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 1; }
 #wallpaper::before, #wallpaper::after { content: ""; position: absolute; inset: -20%; opacity: 0; transition: opacity .7s; filter: blur(70px); pointer-events: none; }
 body[data-wall="aurora"] #wallpaper { background: #04060f; }
 body[data-wall="aurora"] #wallpaper::before { opacity: 1; background: radial-gradient(45% 38% at 22% 20%,rgba(0,224,168,.55),transparent 70%),radial-gradient(50% 42% at 78% 18%,rgba(76,110,255,.55),transparent 72%),radial-gradient(48% 40% at 52% 88%,rgba(160,48,255,.45),transparent 70%),radial-gradient(40% 34% at 88% 82%,rgba(0,200,255,.3),transparent 70%); animation: driftA var(--drift-a) ease-in-out infinite alternate; }

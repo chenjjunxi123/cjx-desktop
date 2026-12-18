@@ -1,6 +1,7 @@
 ﻿#![windows_subsystem = "windows"]
 
 mod audio;
+mod clickfx;
 mod config;
 mod cur;
 mod desktop;
@@ -12,7 +13,7 @@ mod util;
 mod weather;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -41,7 +42,7 @@ pub enum UserEvent {
     TrayQuit,
 }
 
-pub const VERSION: &str = "1.2.1";
+pub const VERSION: &str = "1.2.2";
 
 static LAYER_VISIBLE: AtomicBool = AtomicBool::new(true);
 
@@ -63,6 +64,7 @@ struct App {
     layer_fps: u32,
     custom_cursor_src: Option<PathBuf>,
     custom_cursor_preview: Option<String>,
+    custom_cursor_video: Option<String>,
     weather: weather::WeatherData,
     weather_busy: bool,
     weather_last_attempt: Option<std::time::Instant>,
@@ -99,6 +101,7 @@ impl App {
             layer_fps: 0,
             custom_cursor_src: None,
             custom_cursor_preview: None,
+            custom_cursor_video: None,
             weather: weather::WeatherData::default(),
             weather_busy: false,
             weather_last_attempt: None,
@@ -137,6 +140,11 @@ impl App {
 
         let icon_path = util::exe_dir().join("app.ico");
         app.tray = Tray::create(app.proxy.clone(), &icon_path);
+        clickfx::configure(app.cfg.cursor.click_feedback, &app.cfg.cursor.click_style, &app.cfg.cursor.click_color);
+        let a = &app.cfg.appearance;
+        if a.taskbar_tint || a.taskbar_transparent || a.start_tint || a.notify_tint {
+            sys::apply_appearance_tints(a);
+        }
         Ok(app)
     }
 
@@ -217,12 +225,13 @@ impl App {
     fn dock_size(&self) -> (i32, i32) {
         let n = (self.cfg.dock.apps.len() + usize::from(self.cfg.dock.recycle_bin)).max(1) as i32;
         let icon = self.cfg.dock.icon_size as i32;
+        let gap = self.cfg.dock.spacing as i32;
         let horizontal = matches!(self.cfg.dock.position.as_str(), "bottom" | "top");
         if horizontal {
-            let step = icon + if self.cfg.dock.show_labels { 98 } else { 12 };
+            let step = icon + gap + if self.cfg.dock.show_labels { 98 } else { 0 };
             ((28 * 2 + n * step + 8).max(150), icon + 58)
         } else {
-            (icon + if self.cfg.dock.show_labels { 150 } else { 58 }, (28 * 2 + n * (icon + 12) + 8).max(150))
+            (icon + if self.cfg.dock.show_labels { 150 } else { 58 }, (28 * 2 + n * (icon + gap) + 8).max(150))
         }
     }
 
@@ -336,6 +345,8 @@ impl App {
                 .unwrap_or(false)
         }).collect();
         let folder_items = folder_items(&self.cfg.cards.folder_path);
+        let scenes = self.scene_files();
+        let system = sys::system_info();
         json!({
             "config": self.cfg,
             "version": VERSION,
@@ -355,6 +366,10 @@ impl App {
             "layerFps": self.layer_fps,
             "cursorImage": self.custom_cursor_preview,
             "cursorImagePath": self.custom_cursor_src.as_ref().map(|p| p.to_string_lossy().to_string()),
+            "cursorVideoUrl": self.custom_cursor_video.as_ref().map(|n| format!("/cursors/src/{}", n)),
+            "cursorVideoName": self.custom_cursor_video,
+            "scenes": scenes,
+            "system": system,
             "free": true,
         })
     }
@@ -463,6 +478,33 @@ impl App {
         }
         if self.cfg.appearance.taskbar_transparent != old.appearance.taskbar_transparent {
             sys::set_taskbar_transparent(self.cfg.appearance.taskbar_transparent);
+        }
+        {
+            let a = &self.cfg.appearance;
+            let b = &old.appearance;
+            if a.taskbar_tint != b.taskbar_tint
+                || a.taskbar_color != b.taskbar_color
+                || a.taskbar_opacity != b.taskbar_opacity
+                || a.taskbar_transparent != b.taskbar_transparent
+                || a.start_tint != b.start_tint
+                || a.start_color != b.start_color
+                || a.start_opacity != b.start_opacity
+                || a.notify_tint != b.notify_tint
+                || a.notify_color != b.notify_color
+                || a.notify_opacity != b.notify_opacity
+            {
+                sys::apply_appearance_tints(a);
+            }
+        }
+        if self.cfg.cursor.click_feedback != old.cursor.click_feedback
+            || self.cfg.cursor.click_style != old.cursor.click_style
+            || self.cfg.cursor.click_color != old.cursor.click_color
+        {
+            clickfx::configure(
+                self.cfg.cursor.click_feedback,
+                &self.cfg.cursor.click_style,
+                &self.cfg.cursor.click_color,
+            );
         }
         if self.cfg.general.autostart != old.general.autostart {
             let exe = std::env::current_exe().unwrap_or_default();
@@ -858,7 +900,13 @@ impl App {
                     let dest = self.paths.cursors.join("src").join(format!("custom.{}", ext));
                     if std::fs::copy(src, &dest).is_ok() {
                         let bytes = std::fs::read(&dest).unwrap_or_default();
-                        self.custom_cursor_preview = Some(format!("data:image/{};base64,{}", if ext == "png" { "png" } else { "jpeg" }, base64_encode(&bytes)));
+                        let mime = match ext.as_str() {
+                            "png" => "png",
+                            "webp" => "webp",
+                            "bmp" => "bmp",
+                            _ => "jpeg",
+                        };
+                        self.custom_cursor_preview = Some(format!("data:image/{};base64,{}", mime, base64_encode(&bytes)));
                         self.custom_cursor_src = Some(dest);
                         self.push_state();
                         self.toast(id, "已载入图片，点击预览图设置热点");
@@ -866,22 +914,36 @@ impl App {
                 }
             }
             "cursor_apply_custom" => {
-                let Some(src) = self.custom_cursor_src.clone() else {
-                    self.toast(id, "请先选择图片");
-                    return;
+                let bytes = if let Some(data) = json_str(&v, "image") {
+                    match util::base64_decode(&data) {
+                        Some(b) => b,
+                        None => {
+                            self.toast(id, "图片数据无效");
+                            return;
+                        }
+                    }
+                } else {
+                    let Some(src) = self.custom_cursor_src.clone() else {
+                        self.toast(id, "请先选择图片");
+                        return;
+                    };
+                    match std::fs::read(&src) {
+                        Ok(b) => b,
+                        Err(_) => return,
+                    }
                 };
                 let hx = v.get("x").and_then(|x| x.as_f64()).unwrap_or(0.0).clamp(0.0, 1.0);
                 let hy = v.get("y").and_then(|y| y.as_f64()).unwrap_or(0.0).clamp(0.0, 1.0);
-                let bytes = match std::fs::read(&src) {
-                    Ok(b) => b,
-                    Err(_) => return,
-                };
-                // 计算实际尺寸用于热点
-                let size = image::load_from_memory(&bytes).map(|i| i.width()).unwrap_or(64) as f32;
+                // 计算实际尺寸用于热点（超过 256 时按 write_cur 的缩放比例换算）
+                let (iw, ih) = image::load_from_memory(&bytes).map(|i| (i.width() as f32, i.height() as f32)).unwrap_or((64.0, 64.0));
+                let scale = if iw > 256.0 || ih > 256.0 { 256.0 / iw.max(ih) } else { 1.0 };
                 let dir = self.paths.cursors.join("generated").join("custom");
                 let _ = std::fs::create_dir_all(&dir);
                 let out = dir.join("Arrow.cur");
-                let hotspot = ((hx * size as f64) as u32, (hy * size as f64) as u32);
+                let hotspot = (
+                    (hx * iw as f64 * scale as f64) as u32,
+                    (hy * ih as f64 * scale as f64) as u32,
+                );
                 if cur::write_cur(&bytes, hotspot, &out).is_err() {
                     self.toast(id, "生成指针失败");
                     return;
@@ -915,6 +977,369 @@ impl App {
                 self.prev_cfg = self.cfg.clone();
                 self.push_state();
                 self.toast(id, "已恢复系统默认指针");
+            }
+            "scene_layer_add" => {
+                let kind = json_str(&v, "kind").unwrap_or_else(|| "image".into());
+                let n = self.cfg.scene.layers.len() + 1;
+                let mut layer = config::SceneLayer::default();
+                layer.kind = kind.clone();
+                match kind.as_str() {
+                    "image" | "video" => {
+                        let want_video = kind == "video";
+                        if let Ok(entries) = std::fs::read_dir(&self.paths.wallpapers) {
+                            let mut files: Vec<String> = entries
+                                .filter_map(|e| e.ok().map(|e| util::file_name(&e.path())))
+                                .filter(|f| {
+                                    let v = f.ends_with(".mp4") || f.ends_with(".webm");
+                                    v == want_video
+                                })
+                                .collect();
+                            files.sort();
+                            if let Some(f) = files.first() {
+                                layer.value = f.clone();
+                            }
+                        }
+                        layer.name = format!("{}图层 {}", if want_video { "视频" } else { "图片" }, n);
+                        if want_video {
+                            layer.opacity = 0.85;
+                        }
+                    }
+                    "particle" => {
+                        layer.value = "snow".into();
+                        layer.name = format!("粒子图层 {}", n);
+                    }
+                    "ripple" => {
+                        layer.name = format!("波纹图层 {}", n);
+                        layer.x = 50.0;
+                        layer.y = 78.0;
+                        layer.count = 1;
+                        layer.color = "#a8d8ff".into();
+                    }
+                    "audio" => {
+                        layer.name = format!("音频响应 {}", n);
+                        layer.x = 50.0;
+                        layer.y = 86.0;
+                        layer.w = 44.0;
+                        layer.h = 9.0;
+                    }
+                    _ => layer.name = format!("图层 {}", n),
+                }
+                self.cfg.scene.layers.push(layer);
+                self.after_config_change();
+                self.toast(id, "已添加图层");
+            }
+            "scene_layer_pick" => {
+                if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
+                    if let Some(layer) = self.cfg.scene.layers.get(index).cloned() {
+                        let (filter, title) = if layer.kind == "video" {
+                            ("视频文件\0*.mp4;*.webm\0所有文件\0*.*\0\0", "选择图层视频")
+                        } else {
+                            ("图片文件\0*.jpg;*.jpeg;*.png;*.webp;*.bmp\0所有文件\0*.*\0\0", "选择图层图片")
+                        };
+                        let owner = self.main_hwnd();
+                        let files = sys::open_files(owner, title, filter, false);
+                        if let Some(src) = files.first() {
+                            if let Some(name) = self.import_to_wallpapers(src) {
+                                self.cfg.scene.layers[index].value = name;
+                                self.after_config_change();
+                                self.toast(id, "图层素材已导入");
+                            }
+                        }
+                    }
+                }
+            }
+            "scene_layer_update" => {
+                let index = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize);
+                let key = json_str(&v, "key");
+                let value = v.get("value").cloned();
+                if let (Some(index), Some(key), Some(value)) = (index, key, value) {
+                    if let Some(layer) = self.cfg.scene.layers.get(index) {
+                        if let Ok(mut obj) = serde_json::to_value(layer) {
+                            if let Some(map) = obj.as_object_mut() {
+                                map.insert(key, value);
+                                if let Ok(updated) = serde_json::from_value::<config::SceneLayer>(obj) {
+                                    self.cfg.scene.layers[index] = updated;
+                                    self.after_config_change();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "scene_layer_move" => {
+                let index = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize);
+                let dir = v.get("dir").and_then(|x| x.as_i64()).unwrap_or(0);
+                if let Some(index) = index {
+                    let len = self.cfg.scene.layers.len();
+                    let target = index as i64 + dir;
+                    if index < len && target >= 0 && (target as usize) < len && dir != 0 {
+                        self.cfg.scene.layers.swap(index, target as usize);
+                        self.after_config_change();
+                    }
+                }
+            }
+            "scene_layer_remove" => {
+                if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
+                    if index < self.cfg.scene.layers.len() {
+                        self.cfg.scene.layers.remove(index);
+                        self.after_config_change();
+                    }
+                }
+            }
+            "scene_save" => {
+                let name = json_str(&v, "name").unwrap_or_else(|| format!("场景 {}", self.scene_files().len() + 1));
+                let name = name.trim().to_string();
+                if name.is_empty() {
+                    return;
+                }
+                let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(40).collect();
+                let file = format!("{}.cjxscene", if safe.is_empty() { "scene" } else { &safe });
+                let path = self.scenes_dir().join(&file);
+                match self.write_scene(&path, &name) {
+                    Ok(_) => {
+                        self.cfg.scene.name = name;
+                        self.after_config_change();
+                        self.toast(id, "场景已保存");
+                    }
+                    Err(e) => self.toast(id, &format!("保存场景失败: {}", e)),
+                }
+            }
+            "scene_load" => {
+                if let Some(file) = json_str(&v, "file") {
+                    let path = self.scenes_dir().join(&file);
+                    match std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<config::SceneFile>(&t).ok()) {
+                        Some(scene) => {
+                            let mut cfg = self.cfg.clone();
+                            scene.apply_to(&mut cfg);
+                            cfg.general.autostart = self.cfg.general.autostart;
+                            cfg.general.initialized = true;
+                            self.cfg = cfg;
+                            self.after_config_change();
+                            self.toast(id, "场景已载入");
+                        }
+                        None => self.toast(id, "场景文件无法读取"),
+                    }
+                }
+            }
+            "scene_delete" => {
+                if let Some(file) = json_str(&v, "file") {
+                    let path = self.scenes_dir().join(&file);
+                    if path.is_file() {
+                        let _ = std::fs::remove_file(path);
+                        self.push_state();
+                    }
+                }
+            }
+            "scene_export" => {
+                let owner = self.main_hwnd();
+                let name = if self.cfg.scene.name.trim().is_empty() { "我的场景".to_string() } else { self.cfg.scene.name.clone() };
+                if let Some(path) = sys::save_file(owner, "导出场景文件", "CJX 场景文件\0*.cjxscene\0JSON\0*.json\0\0", &format!("{}.cjxscene", name), "cjxscene") {
+                    match self.write_scene(&path, &name) {
+                        Ok(_) => self.toast(id, "场景已导出"),
+                        Err(e) => self.toast(id, &format!("导出失败: {}", e)),
+                    }
+                }
+            }
+            "scene_import" => {
+                let owner = self.main_hwnd();
+                let files = sys::open_files(owner, "导入场景文件", "CJX 场景文件\0*.cjxscene;*.json\0所有文件\0*.*\0\0", false);
+                if let Some(path) = files.first() {
+                    let parsed = std::fs::read_to_string(path).ok().and_then(|text| {
+                        serde_json::from_str::<config::SceneFile>(&text)
+                            .ok()
+                            .or_else(|| serde_json::from_str::<Config>(&text).ok().map(|c| config::SceneFile::from_config(&c, "导入的场景")))
+                    });
+                    match parsed {
+                        Some(scene) => {
+                            let mut cfg = self.cfg.clone();
+                            scene.apply_to(&mut cfg);
+                            cfg.general.autostart = self.cfg.general.autostart;
+                            cfg.general.initialized = true;
+                            self.cfg = cfg;
+                            self.after_config_change();
+                            self.toast(id, "场景已导入并应用");
+                        }
+                        None => self.toast(id, "场景文件格式不正确"),
+                    }
+                }
+            }
+            "custom_effect_add" => {
+                let lang = json_str(&v, "lang").unwrap_or_else(|| "js".into());
+                let n = self.cfg.scene.custom_effects.len() + 1;
+                let name = match lang.as_str() {
+                    "hlsl" => format!("HLSL 特效 {}", n),
+                    "cpp" => format!("C++ 特效 {}", n),
+                    _ => format!("JS 特效 {}", n),
+                };
+                self.cfg.scene.custom_effects.push(config::CustomEffect {
+                    name,
+                    code: effect_template(&lang).to_string(),
+                    lang,
+                    enabled: true,
+                    check: String::new(),
+                });
+                self.after_config_change();
+                self.toast(id, "已新增自定义特效");
+            }
+            "custom_effect_save" => {
+                if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
+                    if let Some(effect) = self.cfg.scene.custom_effects.get_mut(index) {
+                        if let Some(name) = json_str(&v, "name") {
+                            effect.name = name;
+                        }
+                        if let Some(lang) = json_str(&v, "lang") {
+                            effect.lang = lang;
+                        }
+                        if let Some(code) = json_str(&v, "code") {
+                            effect.code = code;
+                        }
+                        if let Some(enabled) = v.get("enabled").and_then(|x| x.as_bool()) {
+                            effect.enabled = enabled;
+                        }
+                        self.after_config_change();
+                        self.toast(id, "自定义特效已保存");
+                    }
+                }
+            }
+            "custom_effect_toggle" => {
+                if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
+                    if let Some(effect) = self.cfg.scene.custom_effects.get_mut(index) {
+                        effect.enabled = !effect.enabled;
+                        self.after_config_change();
+                    }
+                }
+            }
+            "custom_effect_delete" => {
+                if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
+                    if index < self.cfg.scene.custom_effects.len() {
+                        self.cfg.scene.custom_effects.remove(index);
+                        self.after_config_change();
+                    }
+                }
+            }
+            "custom_effect_check" => {
+                if let Some(index) = v.get("index").and_then(|x| x.as_u64()).map(|x| x as usize) {
+                    if let Some(effect) = self.cfg.scene.custom_effects.get(index).cloned() {
+                        let message = match effect.lang.as_str() {
+                            "hlsl" => sys::check_hlsl(&effect.code),
+                            "cpp" => sys::check_cpp(&effect.code, &self.paths.data.join("tmp")),
+                            _ => "JS 效果将在桌面层实时执行，已保存".to_string(),
+                        };
+                        if let Some(item) = self.cfg.scene.custom_effects.get_mut(index) {
+                            item.check = message.clone();
+                        }
+                        self.after_config_change();
+                        self.toast(id, &message);
+                    }
+                }
+            }
+            "cursor_pick_video" => {
+                let owner = self.main_hwnd();
+                let files = sys::open_files(owner, "选择光标视频", "视频文件\0*.mp4;*.webm;*.m4v;*.mov\0所有文件\0*.*\0\0", false);
+                if let Some(src) = files.first() {
+                    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_ascii_lowercase();
+                    let name = format!("custom-video.{}", ext);
+                    let dest = self.paths.cursors.join("src").join(&name);
+                    if std::fs::copy(src, &dest).is_ok() {
+                        self.custom_cursor_video = Some(name);
+                        self.push_state();
+                        self.toast(id, "已载入视频，可生成动画光标");
+                    } else {
+                        self.toast(id, "视频载入失败");
+                    }
+                }
+            }
+            "cursor_apply_video" => {
+                let frames: Vec<Vec<u8>> = v
+                    .get("frames")
+                    .and_then(|x| x.as_array())
+                    .map(|arr| arr.iter().filter_map(|f| f.as_str()).filter_map(util::base64_decode).collect())
+                    .unwrap_or_default();
+                if frames.is_empty() {
+                    self.toast(id, "没有可用的视频帧");
+                } else {
+                    let hx = v.get("x").and_then(|x| x.as_f64()).unwrap_or(0.1).clamp(0.0, 1.0);
+                    let hy = v.get("y").and_then(|x| x.as_f64()).unwrap_or(0.1).clamp(0.0, 1.0);
+                    let size = image::load_from_memory(&frames[0]).map(|i| (i.width(), i.height())).unwrap_or((64, 64));
+                    let hotspot = ((hx * size.0 as f64) as u32, (hy * size.1 as f64) as u32);
+                    let dir = self.paths.cursors.join("generated").join("video");
+                    let _ = std::fs::create_dir_all(&dir);
+                    let arrow = dir.join("Arrow.ani");
+                    let hand = dir.join("Hand.ani");
+                    if cur::write_ani(&frames, hotspot, 5, &arrow).is_err() {
+                        self.toast(id, "生成动画光标失败");
+                        return;
+                    }
+                    let mut values = BTreeMap::new();
+                    values.insert("Arrow".to_string(), arrow.to_string_lossy().to_string());
+                    if cur::write_ani(&frames, hotspot, 5, &hand).is_ok() {
+                        values.insert("Hand".to_string(), hand.to_string_lossy().to_string());
+                    }
+                    if self.cfg.cursor.previous.is_empty() {
+                        self.cfg.cursor.previous = sys::cursor_registry_values();
+                    }
+                    sys::apply_cursor_values(&values);
+                    self.cfg.cursor.scheme = "video".into();
+                    self.cfg.cursor.imported_file = "video.ani".into();
+                    self.cfg.save(&self.paths.config_file);
+                    self.prev_cfg = self.cfg.clone();
+                    self.push_state();
+                    self.toast(id, &format!("已生成并应用动画光标（{} 帧）", frames.len()));
+                }
+            }
+            "cursor_export_pack" => {
+                let owner = self.main_hwnd();
+                if let Some(path) = sys::save_file(owner, "导出光标包", "CJX 光标包\0*.cjxpack\0ZIP 压缩包\0*.zip\0\0", "CJX-cursor-pack.cjxpack", "cjxpack") {
+                    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+                    let collect = |base: &Path, prefix: &str, entries: &mut Vec<(String, Vec<u8>)>| {
+                        if let Ok(rd) = std::fs::read_dir(base) {
+                            let mut dirs: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+                            dirs.sort();
+                            for p in dirs {
+                                if p.is_dir() {
+                                    if let Ok(inner) = std::fs::read_dir(&p) {
+                                        let mut files: Vec<PathBuf> = inner.filter_map(|e| e.ok().map(|e| e.path())).filter(|f| f.is_file()).collect();
+                                        files.sort();
+                                        for f in files {
+                                            if let Some(name) = f.file_name().and_then(|n| n.to_str()) {
+                                                if let Ok(bytes) = std::fs::read(&f) {
+                                                    let sub = p.file_name().and_then(|n| n.to_str()).unwrap_or("pack");
+                                                    entries.push((format!("{}/{}/{}", prefix, sub, name), bytes));
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                                    if let Ok(bytes) = std::fs::read(&p) {
+                                        entries.push((format!("{}/{}", prefix, name), bytes));
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    collect(&self.paths.cursors.join("generated"), "cursors/generated", &mut entries);
+                    collect(&self.paths.cursors.join("imported"), "cursors/imported", &mut entries);
+                    if entries.is_empty() {
+                        self.toast(id, "还没有可导出的光标，请先生成或导入");
+                    } else {
+                        let manifest = json!({
+                            "format": "cjx-cursor-pack",
+                            "app": "CJX desktop",
+                            "version": VERSION,
+                            "author": "陈俊熹",
+                            "scheme": self.cfg.cursor.scheme,
+                            "hotspot": self.cfg.cursor.click_feedback,
+                            "files": entries.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
+                        });
+                        entries.push(("manifest.json".into(), serde_json::to_string_pretty(&manifest).unwrap_or_default().into_bytes()));
+                        let guide = "CJX desktop 光标包\n作者：陈俊熹\n\n使用方法：\n1. 解压本光标包到任意文件夹。\n2. 打开 Windows 设置 → 蓝牙和其他设备 → 鼠标 → 其他鼠标设置 → 指针。\n3. 在“自定义”列表中逐项点击“浏览”，选择 cursors/generated 或 cursors/imported 下对应的 .cur / .ani 文件。\n4. 点击“应用”保存方案。\n\n提示：.ani 为动画光标，.cur 为静态光标。\n";
+                        entries.push(("安装说明.txt".into(), guide.as_bytes().to_vec()));
+                        match cur::write_zip(&entries, &path) {
+                            Ok(_) => self.toast(id, &format!("光标包已导出（{} 个文件）", entries.len())),
+                            Err(e) => self.toast(id, &format!("导出光标包失败: {}", e)),
+                        }
+                    }
+                }
             }
             "theme_export" => {
                 let owner = self.main_hwnd();
@@ -1018,6 +1443,42 @@ impl App {
             .get(&self.main_id)
             .map(|w| HWND(w.hwnd() as *mut std::ffi::c_void))
             .unwrap_or(HWND::default())
+    }
+
+    fn scenes_dir(&self) -> PathBuf {
+        self.paths.data.join("scenes")
+    }
+
+    fn scene_files(&self) -> Vec<Value> {
+        let mut out = Vec::new();
+        let dir = self.scenes_dir();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            let mut files: Vec<PathBuf> = entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("cjxscene")).unwrap_or(false))
+                .collect();
+            files.sort_by_key(|p| std::cmp::Reverse(sys::file_mtime(p)));
+            for p in files {
+                let file = util::file_name(&p);
+                let name = std::fs::read_to_string(&p)
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<config::SceneFile>(&t).ok())
+                    .map(|s| s.name)
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| file.clone()));
+                out.push(json!({ "file": file, "name": name }));
+            }
+        }
+        out
+    }
+
+    fn write_scene(&self, path: &Path, name: &str) -> Result<(), String> {
+        let scene = config::SceneFile::from_config(&self.cfg, name);
+        let text = serde_json::to_string_pretty(&scene).map_err(|e| e.to_string())?;
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(path, text).map_err(|e| e.to_string())
     }
 
     fn import_to_wallpapers(&self, src: &std::path::Path) -> Option<String> {
@@ -1216,6 +1677,20 @@ fn builtin_wallpaper_name(file: &str) -> Option<&'static str> {
     }
 }
 
+fn effect_template(lang: &str) -> &'static str {
+    match lang {
+        "hlsl" => {
+            "cbuffer Params : register(b0) {\n    float4 _Time;  // x=秒\n    float4 _Audio; // x=音频能量\n    float4 _Mouse; // xy=鼠标归一化坐标\n};\n\nfloat4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target {\n    float2 p = uv - 0.5;\n    float d = length(p);\n    float ring = 0.5 + 0.5 * sin(d * 38.0 - _Time.x * 2.0);\n    float a = ring * 0.32 * (1.0 - d) + _Audio.x * 0.15;\n    return float4(0.35, 0.62, 1.0, saturate(a));\n}\n"
+        }
+        "cpp" => {
+            "// C++ 自定义特效示例：可作为独立效果模块编译\n#include <cmath>\n\nstruct RGBA { float r, g, b, a; };\n\nRGBA effect(float x, float y, float t, float audio) {\n    float d = std::sqrt(x * x + y * y);\n    float ring = 0.5f + 0.5f * std::sin(d * 38.0f - t * 2.0f);\n    return { 0.35f, 0.62f, 1.0f, ring * 0.32f * (1.0f - d) + audio * 0.15f };\n}\n"
+        }
+        _ => {
+            "// JS 自定义特效：每帧执行，可直接绘制到桌面层 canvas\nctx.globalCompositeOperation = 'lighter';\nfor (let i = 0; i < 18; i++) {\n  const a = i * Math.PI / 9 + now * 0.4;\n  const r = 80 + Math.sin(now * 1.5 + i) * 30 + level * 160;\n  ctx.fillStyle = 'hsla(' + (190 + i * 8) + ',90%,70%,0.5)';\n  ctx.beginPath();\n  ctx.arc(mouse.x + Math.cos(a) * r, mouse.y + Math.sin(a) * r, 4, 0, Math.PI * 2);\n  ctx.fill();\n}\nctx.globalCompositeOperation = 'source-over';\n"
+        }
+    }
+}
+
 fn autostart_registered() -> bool {
     sys::reg_get_sz("Software\\Microsoft\\Windows\\CurrentVersion\\Run", "CJX desktop").is_some()
 }
@@ -1296,6 +1771,7 @@ fn main() {
         });
     }
     audio::start(proxy.clone());
+    clickfx::start();
 
     // 天气更新独立于窗口显示状态，最小刷新间隔为 5 分钟。
     {
@@ -1321,7 +1797,10 @@ fn main() {
                 app.handle_ipc(id, &msg, target);
             }
             Event::UserEvent(UserEvent::Audio(bands)) => {
-                if app.cfg.effects.audio {
+                let need_audio = app.cfg.effects.audio
+                    || app.cfg.scene.layers.iter().any(|l| l.visible && l.kind == "audio")
+                    || app.cfg.scene.custom_effects.iter().any(|e| e.enabled && e.lang == "js");
+                if need_audio {
                     if let Some(id) = app.layer_id {
                         if let Some(webview) = app.webviews.get(&id) {
                             let list = serde_json::to_string(&bands.iter().map(|b| (b * 100.0).round() / 100.0).collect::<Vec<f32>>()).unwrap_or_default();

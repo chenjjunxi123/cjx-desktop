@@ -32,3 +32,15 @@ body.autohide[data-pos="right"]:not(:hover) #dock { transform: translateX(58%) s
 .menu-item { padding: 7px 11px; border-radius: 7px; font-size: 11.5px; color: #e0e8f2; cursor: pointer; }
 .menu-item:hover { background: rgba(112,165,255,.17); }
 .menu-sep { height: 1px; background: rgba(255,255,255,.09); margin: 4px 3px; }
+.item { transition: transform .16s cubic-bezier(.22,.9,.3,1), background .12s, box-shadow .18s; }
+.item.hover-glow { box-shadow: 0 0 18px rgba(112,165,255,.75), 0 0 36px rgba(112,165,255,.35); background: rgba(112,165,255,.16); }
+.item.click-bounce { animation: dockBounce .42s cubic-bezier(.22,.9,.3,1); }
+.item.click-pulse { animation: dockPulse .42s ease; }
+.item.click-ring { animation: dockRing .45s ease; }
+@keyframes dockBounce { 0% { transform: translateY(0) scale(1); } 35% { transform: translateY(-12px) scale(1.16); } 70% { transform: translateY(2px) scale(.96); } 100% { transform: translateY(0) scale(1); } }
+@keyframes dockPulse { 0% { transform: scale(1); } 45% { transform: scale(1.22); } 100% { transform: scale(1); } }
+@keyframes dockRing { 0% { box-shadow: 0 0 0 0 rgba(112,165,255,.75); } 100% { box-shadow: 0 0 0 16px rgba(112,165,255,0); } }
+body.idle .bar { animation: dockIdle 4.2s ease-in-out infinite; }
+@keyframes dockIdle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+#deco { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#deco * { pointer-events: none; }

@@ -193,8 +193,26 @@ textarea { width: 100%; min-height: 80px; resize: vertical; padding: 10px; font-
 .license { max-height: 360px; overflow-y: auto; color: #adbac9; font-size: 12px; line-height: 1.85; user-select: text; }
 .license p { margin: 0 0 13px; }
 .license b { color: #e4edf6; }
+.text-input.tiny { min-width: 0; width: 74px; height: 28px; padding: 0 7px; font-size: 11.5px; }
+.layer-card, .effect-editor { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+.layer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line); background: #1c2129; }
+.layer-head .text-input.short { width: 140px; min-width: 100px; height: 29px; }
+.layer-head select { min-width: 110px; height: 29px; }
+.layer-props { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 12px 15px; }
+.prop-field { display: flex; align-items: center; gap: 7px; color: #aebccd; font-size: 11px; }
+.prop-field select { min-width: 110px; height: 28px; }
+.mini-check { display: inline-flex; align-items: center; gap: 5px; color: #b7c4d3; font-size: 11.5px; cursor: pointer; }
+.lang-badge { padding: 2px 7px; border-radius: 5px; background: var(--accent-soft); color: #a9cdff; font-size: 10px; font-weight: 650; letter-spacing: .5px; }
+.code-editor { display: block; width: calc(100% - 24px); min-height: 150px; margin: 12px; font-family: "Cascadia Code", Consolas, "Courier New", monospace; font-size: 11.5px; line-height: 1.6; background: #0e1217; color: #cfe2f7; tab-size: 2; white-space: pre; }
+.check-line { margin: 0 12px 12px; padding: 8px 11px; border-radius: 7px; background: #131922; border: 1px solid var(--line); color: #9fd6c2; font-size: 11px; line-height: 1.6; word-break: break-word; user-select: text; }
+.req-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.req-card { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 15px 17px; }
+.req-title { font-size: 12.5px; font-weight: 650; color: #dbe9ff; margin-bottom: 8px; }
+.req-card ul { margin: 0; padding-left: 18px; color: #a9b7c7; font-size: 11.5px; line-height: 1.85; }
+.custom-preview img, .custom-preview video { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; display: block; }
+.video-preview video { pointer-events: none; }
 @media (max-width: 1160px) {
-  .wall-grid, .effect-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wall-grid, .effect-grid, .req-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .content { padding: 19px 20px 36px; }
   .weather-details { min-width: 240px; }

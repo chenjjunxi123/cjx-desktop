@@ -1018,3 +1018,292 @@ pub fn file_mtime(path: &Path) -> u64 {
 pub fn last_windows_error() -> String {
     last_error_msg()
 }
+
+// ---------------- 系统信息与外观着色 ----------------
+
+#[derive(Clone, serde::Serialize, Debug, Default)]
+pub struct SystemInfo {
+    pub major: u32,
+    pub minor: u32,
+    pub build: u32,
+    pub name: String,
+    pub display: String,
+    pub cpu: String,
+    pub ram_gb: f32,
+    pub win11: bool,
+}
+
+fn reg_get_sz_hklm(subkey: &str, name: &str) -> Option<String> {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    unsafe {
+        let mut key = HKEY::default();
+        let sk = wstr(subkey);
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(sk.as_ptr()), 0, KEY_READ, &mut key).is_err() {
+            return None;
+        }
+        let n = wstr(name);
+        let mut ty = REG_SZ;
+        let mut buf = vec![0u8; 2048];
+        let mut len = buf.len() as u32;
+        let st = RegQueryValueExW(key, PCWSTR(n.as_ptr()), None, Some(&mut ty), Some(buf.as_mut_ptr()), Some(&mut len));
+        let _ = RegCloseKey(key);
+        if st.is_err() {
+            return None;
+        }
+        let words: Vec<u16> = buf[..len as usize]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|u| *u != 0)
+            .collect();
+        Some(String::from_utf16_lossy(&words))
+    }
+}
+
+fn reg_get_dword_hklm(subkey: &str, name: &str) -> Option<u32> {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    unsafe {
+        let mut key = HKEY::default();
+        let sk = wstr(subkey);
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(sk.as_ptr()), 0, KEY_READ, &mut key).is_err() {
+            return None;
+        }
+        let n = wstr(name);
+        let mut ty = REG_DWORD;
+        let mut buf = [0u8; 8];
+        let mut len = buf.len() as u32;
+        let st = RegQueryValueExW(key, PCWSTR(n.as_ptr()), None, Some(&mut ty), Some(buf.as_mut_ptr()), Some(&mut len));
+        let _ = RegCloseKey(key);
+        if st.is_ok() && len >= 4 {
+            Some(u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]))
+        } else {
+            None
+        }
+    }
+}
+
+pub fn system_info() -> SystemInfo {
+    let cv = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    let build = reg_get_sz_hklm(cv, "CurrentBuildNumber")
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    let major = reg_get_dword_hklm(cv, "CurrentMajorVersionNumber").unwrap_or(10);
+    let minor = reg_get_dword_hklm(cv, "CurrentMinorVersionNumber").unwrap_or(0);
+    let display = reg_get_sz_hklm(cv, "DisplayVersion").unwrap_or_default();
+    let mut name = reg_get_sz_hklm(cv, "ProductName").unwrap_or_else(|| "Windows".into());
+    let win11 = build >= 22000;
+    if win11 && name.contains("Windows 10") {
+        name = name.replace("Windows 10", "Windows 11");
+    }
+    let cpu = reg_get_sz_hklm("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let mut mem = MEMORYSTATUSEX::default();
+    mem.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    let ram_gb = unsafe {
+        if GlobalMemoryStatusEx(&mut mem).is_ok() {
+            mem.ullTotalPhys as f32 / (1024.0 * 1024.0 * 1024.0)
+        } else {
+            0.0
+        }
+    };
+    SystemInfo { major, minor, build, name, display, cpu, ram_gb, win11 }
+}
+
+fn hex_rgb(s: &str) -> (u8, u8, u8) {
+    let t = s.trim().trim_start_matches('#');
+    if t.len() >= 6 {
+        (
+            u8::from_str_radix(&t[0..2], 16).unwrap_or(11),
+            u8::from_str_radix(&t[2..4], 16).unwrap_or(11),
+            u8::from_str_radix(&t[4..6], 16).unwrap_or(16),
+        )
+    } else {
+        (11, 11, 16)
+    }
+}
+
+fn accent_argb(hex: &str, opacity: f32) -> u32 {
+    let (r, g, b) = hex_rgb(hex);
+    let a = (opacity.clamp(0.0, 100.0) / 100.0 * 255.0).round() as u32;
+    (a << 24) | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32)
+}
+
+unsafe fn apply_accent(hwnd: HWND, state: u32, flags: u32, color: u32) {
+    let mut policy = AccentPolicy { accent_state: state, accent_flags: flags, gradient_color: color, animation_id: 0 };
+    let mut data = WindowCompositionAttribData {
+        attrib: 19,
+        data: &mut policy as *mut _ as *mut std::ffi::c_void,
+        size: std::mem::size_of::<AccentPolicy>(),
+    };
+    SetWindowCompositionAttribute(hwnd, &mut data);
+}
+
+unsafe fn apply_window_tint(class: &str, titles: &[&str], enabled: bool, color: &str, opacity: f32) {
+    let class_w = wstr(class);
+    for title in titles {
+        let title_w = wstr(title);
+        if let Ok(h) = FindWindowW(PCWSTR(class_w.as_ptr()), PCWSTR(title_w.as_ptr())) {
+            if enabled {
+                apply_accent(h, 3, 2, accent_argb(color, opacity));
+            } else {
+                apply_accent(h, 0, 0, 0);
+            }
+        }
+    }
+}
+
+/// 任务栏、开始菜单、通知中心的底色与透明度（尽力而为，受 Windows 版本限制）
+pub fn apply_appearance_tints(cfg: &crate::config::AppearanceCfg) {
+    unsafe {
+        for class in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+            let cw = wstr(class);
+            if let Ok(h) = FindWindowW(PCWSTR(cw.as_ptr()), PCWSTR::null()) {
+                if cfg.taskbar_tint {
+                    apply_accent(h, 3, 2, accent_argb(&cfg.taskbar_color, cfg.taskbar_opacity));
+                } else if cfg.taskbar_transparent {
+                    apply_accent(h, 3, 2, 0);
+                } else {
+                    apply_accent(h, 0, 0, 0);
+                }
+            }
+        }
+        apply_window_tint("Windows.UI.Core.CoreWindow", &["开始", "Start"], cfg.start_tint, &cfg.start_color, cfg.start_opacity);
+        apply_window_tint(
+            "Windows.UI.Core.CoreWindow",
+            &["操作中心", "Action center", "通知中心", "Notification center"],
+            cfg.notify_tint,
+            &cfg.notify_color,
+            cfg.notify_opacity,
+        );
+        apply_window_tint("ControlCenterWindow", &["控制中心", "Control Center"], cfg.notify_tint, &cfg.notify_color, cfg.notify_opacity);
+    }
+}
+
+unsafe fn read_blob(blob: *mut std::ffi::c_void) -> String {
+    let vtbl = *(blob as *const *const usize);
+    let get_ptr: extern "system" fn(*mut std::ffi::c_void) -> *const u8 = std::mem::transmute(*vtbl.add(3));
+    let get_size: extern "system" fn(*mut std::ffi::c_void) -> usize = std::mem::transmute(*vtbl.add(4));
+    let ptr = get_ptr(blob);
+    let len = get_size(blob);
+    if ptr.is_null() || len == 0 {
+        return String::new();
+    }
+    let bytes = std::slice::from_raw_parts(ptr, len.min(4096));
+    String::from_utf8_lossy(bytes).to_string()
+}
+
+unsafe fn release_blob(blob: *mut std::ffi::c_void) {
+    let vtbl = *(blob as *const *const usize);
+    let release: extern "system" fn(*mut std::ffi::c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
+    release(blob);
+}
+
+/// 使用系统 d3dcompiler_47.dll 检查 HLSL 像素着色器语法
+pub fn check_hlsl(code: &str) -> String {
+    use windows::core::s;
+    use windows::Win32::Foundation::FreeLibrary;
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    unsafe {
+        let Ok(dll) = LoadLibraryW(windows::core::w!("d3dcompiler_47.dll")) else {
+            return "未找到 d3dcompiler_47.dll，源码已保存".into();
+        };
+        let Some(proc) = GetProcAddress(dll, s!("D3DCompile")) else {
+            let _ = FreeLibrary(dll);
+            return "d3dcompiler_47.dll 缺少 D3DCompile，源码已保存".into();
+        };
+        type D3DCompileFn = unsafe extern "system" fn(
+            *const u8,
+            usize,
+            *const i8,
+            *const std::ffi::c_void,
+            *const std::ffi::c_void,
+            *const i8,
+            *const i8,
+            u32,
+            u32,
+            *mut *mut std::ffi::c_void,
+            *mut *mut std::ffi::c_void,
+        ) -> i32;
+        let compile: D3DCompileFn = std::mem::transmute(proc);
+        let mut blob: *mut std::ffi::c_void = std::ptr::null_mut();
+        let mut errs: *mut std::ffi::c_void = std::ptr::null_mut();
+        let hr = compile(
+            code.as_ptr(),
+            code.len(),
+            b"cjx_effect.hlsl\0".as_ptr() as *const i8,
+            std::ptr::null(),
+            std::ptr::null(),
+            b"main\0".as_ptr() as *const i8,
+            b"ps_5_0\0".as_ptr() as *const i8,
+            0,
+            0,
+            &mut blob,
+            &mut errs,
+        );
+        let msg = if !errs.is_null() { read_blob(errs) } else { String::new() };
+        if !blob.is_null() {
+            release_blob(blob);
+        }
+        if !errs.is_null() {
+            release_blob(errs);
+        }
+        let _ = FreeLibrary(dll);
+        if hr >= 0 {
+            "HLSL 编译通过（ps_5_0）".into()
+        } else if msg.is_empty() {
+            format!("HLSL 编译失败（0x{:08X}）", hr as u32)
+        } else {
+            let brief: Vec<&str> = msg.lines().filter(|l| !l.trim().is_empty()).take(6).collect();
+            format!("HLSL 编译失败：{}", brief.join(" | "))
+        }
+    }
+}
+
+#[cfg(test)]
+mod hlsl_tests {
+    use super::*;
+
+    #[test]
+    fn checks_hlsl_shader() {
+        let good = "float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_Target { return float4(uv, 0.0, 1.0); }";
+        let msg = check_hlsl(good);
+        assert!(msg.contains("通过") || msg.contains("未找到") || msg.contains("缺少"), "unexpected: {}", msg);
+        let bad = "this is not hlsl";
+        let msg2 = check_hlsl(bad);
+        assert!(!msg2.contains("编译通过"), "bad shader compiled: {}", msg2);
+    }
+}
+
+/// 若本机存在 MSVC 编译器则检查 C++ 语法
+pub fn check_cpp(code: &str, dir: &Path) -> String {
+    use std::os::windows::process::CommandExt;
+    let _ = std::fs::create_dir_all(dir);
+    let tmp = dir.join("cjx_cpp_check.cpp");
+    if std::fs::write(&tmp, code).is_err() {
+        return "无法写入临时文件".into();
+    }
+    let script = format!(
+        "cl /nologo /Zs /std:c++17 /EHsc \"{}\"",
+        tmp.to_string_lossy().replace('"', "\"\"")
+    );
+    let out = std::process::Command::new("cmd")
+        .args(["/C", &script])
+        .creation_flags(0x08000000)
+        .output();
+    let _ = std::fs::remove_file(&tmp);
+    match out {
+        Ok(o) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            if o.status.success() {
+                "C++ 语法检查通过（MSVC cl）".into()
+            } else if text.contains("不是内部或外部命令") || text.to_ascii_lowercase().contains("is not recognized") {
+                "未检测到 MSVC 编译器 cl.exe，源码已保存".into()
+            } else {
+                let brief: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).take(5).collect();
+                format!("C++ 检查失败：{}", brief.join(" | "))
+            }
+        }
+        Err(_) => "未检测到 MSVC 编译器 cl.exe，源码已保存".into(),
+    }
+}
