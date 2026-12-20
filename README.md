@@ -1,6 +1,6 @@
 # JS Desktop 官网
 
-JS Desktop 1.3.3 官方网站静态页面源码，包含官方壁纸、历史版本下载与产品介绍。
+JS Desktop 1.3.3 官方网站静态页面源码，包含官方壁纸、历史版本下载与产品介绍；1.3.3 内置 WinWidget 小组件、Mac 模式与 DeskBox 关闭按钮，并修复 Mac 模式报错与 Dock 图标变灰问题。
 
 - 在线官网：https://37pghtrqy9rutsi8v98.traesite.cn
 - 当前版本：1.3.3
