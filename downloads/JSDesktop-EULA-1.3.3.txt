@@ -1,4 +1,4 @@
-JS Desktop 1.3.2 用户协议
+JS Desktop 1.3.3 用户协议
 
 1. 本软件 JS Desktop 遵循 GNU Affero General Public License v3.0（AGPL-3.0）。源码随安装包/源码包一并提供，你可以在 AGPL-3.0 条款下使用、研究、修改和再分发本软件。
 
